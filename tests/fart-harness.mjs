@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Sim, loadModule, ROOT, SR, BLOCK, BTN, ENC, PAGE, FLASH } from './lib/sim.mjs';
-import { stats, specDistance, mono, pulseRate, spectrum, centroid, envelopePeak } from './lib/analyze.mjs';
+import { stats, specDistance, mono, pulseRate, spectrum, centroid, envelope, envelopePeak } from './lib/analyze.mjs';
 import { writeWav } from './lib/wav.mjs';
 
 const OUT = path.join(ROOT, 'renders');
@@ -99,11 +99,15 @@ if (want('trail')) {
     const rise = 12 * Math.log2(hz[8] / hz[0]), fade = level[0] - level[9];
     check(s.duration > 3.5 && s.duration < 12, `trail key ${key}: lasts ${f1(s.duration)} s`);
     check(rise > 7, `trail key ${key}: pitch rises only ${f1(rise)} st`);
+    // Smooth: no 20 ms frame far below its neighbours (a sputter dropout) before the last fifth.
+    const fr = envelope(x.subarray(Math.round(0.03 * SR), Math.round(0.8 * n)), 882);
+    let drops = 0; for (let i = 5; i < fr.length - 5; i++) if (fr[i] < 0.25 * [...fr.slice(i - 5, i + 6)].sort((p, q) => p - q)[7]) drops++;
+    check(drops === 0, `trail key ${key}: ${drops} dropout frames, it stutters`);
     check(fade > 12, `trail key ${key}: fades only ${f1(fade)} dB`);
-    rows.push({ key, duration: f1(s.duration), rise: f1(rise), fade: f1(fade), hz: hz.map(v => Math.round(v)).join(' '), level: level.map(v => Math.round(v)).join(' ') });
+    rows.push({ key, duration: f1(s.duration), rise: f1(rise), fade: f1(fade), drops, hz: hz.map(v => Math.round(v)).join(' '), level: level.map(v => Math.round(v)).join(' ') });
   }
   report.trail = rows;
-  table('TRAIL OFF held to the end, by tenths of the note', rows, [['key', 4], ['duration', 9], ['rise', 6], ['fade', 6], ['hz', 44], ['level', 40]]);
+  table('TRAIL OFF held to the end, by tenths of the note', rows, [['key', 4], ['duration', 9], ['rise', 6], ['fade', 6], ['drops', 6], ['hz', 44], ['level', 40]]);
 }
 
 // ---------------------------------------------------------------- places

@@ -40,8 +40,9 @@ static const struct fart_type factory[FART_TYPES] = {
     {{ 58,  66,  15,  30,  90,  30,  35,  30,  63,  45, 115,  96}, FART_CHURCH_PEW,   "CHURCH PEW"},
     {{ 90,  40,  30,  60,  80,  10,  55,  30,  87,  60, 110,  92}, FART_STADIUM_PA,   "STADIUM"},
 #ifdef FART_TRAIL
-    /* Long; climbs in pitch and fades as the gas runs out (load_type). */
-    {{ 64,  44,  12,   8, 122,   3,  16,  20,  55,  60, 100,  98}, FART_OPEN_AIR,     "TRAIL OFF"},
+    /* Long; climbs in pitch and fades as the gas runs out (load_type).
+     * SPUTTER stays 0: it rolls per opening, so any more stutters here. */
+    {{ 64,  44,  12,   8, 122,   0,  16,  20,  55,  60, 100,  98}, FART_OPEN_AIR,     "TRAIL OFF"},
 #endif
 };
 
