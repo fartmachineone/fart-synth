@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the SDK's own sdk/Package.cs (hash-checked by the build) with a
+       small Main. FM1_SDK_DIR points at the sdk/ directory being built. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <FM1_SDK_DIR Condition="'$(FM1_SDK_DIR)' == ''">$(MSBuildThisFileDirectory)../../sdk</FM1_SDK_DIR>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(FM1_SDK_DIR)/Package.cs" Link="Package.cs" />
+  </ItemGroup>
+</Project>
