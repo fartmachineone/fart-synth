@@ -2,7 +2,7 @@
 // Fart synth harness: drives the browser simulator like a player would
 // (ACTIONS -> FART TRACK, EDIT, PRESETS/ALGORITHM/SELECT/K1-K4, keys, SEQ,
 // PLAY), writes WAVs to renders/ and checks what can be checked without ears.
-//   node tests/fart-harness.mjs [section ...]   sections: types trail tails echo places pitch knobs seq store cpu
+//   node tests/fart-harness.mjs [section ...]   sections: types trail tails echo water places pitch knobs seq store cpu
 import fs from 'node:fs';
 import path from 'node:path';
 import { Sim, loadModule, ROOT, SR, BLOCK, BTN, ENC, PAGE, FLASH } from './lib/sim.mjs';
@@ -148,7 +148,7 @@ if (want('tails')) {
 if (want('echo')) {
   const rows = [];
   for (let p = 0; p < PLACES.length; p++) {
-    const run = v => { const sim = fartSim(); sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, p); setParam(sim, 15, v); const r = play(sim, 7, 0.15, 12), s = stats(r); sane(`echo ${PLACES[p]} ${v}`, s);
+    const run = v => { const sim = fartSim(); sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, p); if (PLACES[p] === 'TOILET BOWL') setParam(sim, 2, 0); setParam(sim, 15, v); const r = play(sim, 7, 0.15, 12), s = stats(r); sane(`echo ${PLACES[p]} ${v}`, s);
       // The tail must die away and the voice go idle.
       const e = envelope(mono(r)); check(e[e.length - 2] < e[60] + 1e-6, `echo ${PLACES[p]} ${v}: does not decay`); return s; };
     const [lo, mid, hi] = [0, 64, 127].map(run), dry = p < 3;
@@ -160,6 +160,39 @@ if (want('echo')) {
   table('ECHO at 0 / 64 / 127 (QUICKIE, 0.15 s key)', rows, [['place', 13], ['sec', 16], ['rt60', 16], ['peak', 20]]);
 }
 
+// ---------------------------------------------------------------- water
+// Plops and splashes in the toilet bowl: none when WET is 0 or in any other
+// place, more with WET, at least one after the end, no clipping, and it falls silent.
+if (want('water')) {
+  const bowl = PLACES.indexOf('TOILET BOWL'), rows = [];
+  const run = (type, place, wet, takes, save) => {
+    const sim = fartSim(), t = TYPES.findIndex(v => v.name === type);
+    sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, place - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' ')));
+    if (wet !== null) setParam(sim, 2, wet);
+    let plops = 0, splashes = 0, after = 0, peak = -99, sec = 0, end = 0;
+    for (let i = 0; i < takes; i++) {
+      const w0 = sim.x.fart_test_water(); let c0 = sim.x.fart_test_cycles(), lastOpen = 0, atEnd = w0;
+      const r = sim.render(10, (b, now) => { if (b === 3) sim.key(7, 1); if (b === Math.round(7 * SR / BLOCK)) sim.key(7, 0);
+        const c = sim.x.fart_test_cycles(); if (c !== c0) { c0 = c; lastOpen = now; atEnd = sim.x.fart_test_water(); } });
+      const w1 = sim.x.fart_test_water(), s = stats(r); sane(`water ${type} wet ${wet}`, s);
+      plops += (w1 & 65535) - (w0 & 65535); splashes += (w1 >>> 16) - (w0 >>> 16); after += (w1 & 65535) - (atEnd & 65535);
+      peak = Math.max(peak, s.peakDb); sec += lastOpen; const e = envelope(mono(r)); end = Math.max(end, e[e.length - 2]);
+      if (save && !i) writeWav(path.join(OUT, `water-${slug(type)}-wet${wet ?? 'default'}.wav`), r.left, r.right);
+    }
+    const q = { type, place: PLACES[place], wet: wet ?? 'own', note: f1(sec / takes), plops: plops / takes, splashes: splashes / takes, after: after / takes, peak: f1(peak) };
+    check(peak < -2, `water ${type} wet ${wet}: peaks at ${f1(peak)} dB`);
+    check(end < 1e-4, `water ${type} wet ${wet}: still sounding at 10 s`);
+    rows.push(q); return q;
+  };
+  const dry = run('CLASSIC', bowl, 0, 2), few = run('LONG HAUL', bowl, 20, 5, true), lots = run('LONG HAUL', bowl, 120, 5, true), other = run('WET ONE', PLACES.indexOf('BATHROOM'), 120, 2);
+  check(dry.plops === 0 && other.plops === 0, `water where there should be none: ${dry.plops} dry bowl, ${other.plops} bathroom`);
+  check(few.plops >= 2 && lots.plops > 1.5 * few.plops, `WET barely changes the water: ${few.plops} against ${lots.plops} plops`);
+  check(lots.splashes > few.splashes, `WET does not add splashes: ${few.splashes} against ${lots.splashes}`);
+  for (const t of ['QUICKIE', 'WET ONE', 'TRAIL OFF']) { const q = run(t, bowl, null, 4, true); check(q.after >= 1, `water ${t}: only ${q.after} plops after the end`); }
+  report.water = rows;
+  table('water in the bowl, per note (key held to the end)', rows, [['type', 11], ['place', 13], ['wet', 5], ['note', 6], ['plops', 7], ['splashes', 9], ['after', 7], ['peak', 7]]);
+}
+
 // ---------------------------------------------------------------- places
 if (want('places')) {
   const rows = [];
@@ -167,6 +200,7 @@ if (want('places')) {
     const sim = fartSim();
     sim.turn(ENC.PRESETS, 8); // QUICKIE: short and percussive, so the room shows
     sim.turn(ENC.ALGO, p);
+    if (PLACES[p] === 'TOILET BOWL') setParam(sim, 2, 0); // no water: measure the room
     const r = play(sim, 7, 0.15, 7);
     const s = stats(r); sane(`place ${PLACES[p]}`, s);
     const x = mono(r), early = spectrum(x, 0, Math.round(0.4 * SR));

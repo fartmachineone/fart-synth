@@ -80,6 +80,8 @@ __attribute__((export_name("fart_test_events"))) const uint32_t *fart_test_event
 __attribute__((export_name("fart_test_count"))) uint32_t fart_test_count(void) { return test_count; }
 /* Valve openings so far: the true pulse count, whatever the waveform. */
 __attribute__((export_name("fart_test_cycles"))) uint32_t fart_test_cycles(void) { return voice.cycles; }
+/* Plops | splashes << 16 so far. */
+__attribute__((export_name("fart_test_water"))) uint32_t fart_test_water(void) { return voice.water.plops | voice.water.splashes << 16; }
 __attribute__((export_name("fart_test_reset"))) void fart_test_reset(void) { test_count = 0; }
 #define TEST_LOG(note, velocity, type) do { if (test_count < 256) { \
     test_log[test_count][0] = test_blocks; \

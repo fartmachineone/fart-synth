@@ -221,6 +221,9 @@ static void recipe_get(struct place_recipe *r, unsigned place)
         v[i] = (float)recipes[place][i] / (recipe_kind[i] == 'H' ? 1.0f : recipe_kind[i] == 'M' ? 10.0f : 1000.0f);
 }
 
+#ifdef FART_TRAIL
+static void water_clear(fart_water_t *w);
+#endif
 void fart_place_set(fart_t *f, unsigned place)
 {
     if (place >= FART_PLACES) place = 0;
@@ -241,6 +244,10 @@ void fart_place_set(fart_t *f, unsigned place)
     }
 #endif
     fart_place_cfg_t *c = &f->pc;
+#ifdef FART_TRAIL
+    if (place != FART_TOILET_BOWL) water_clear(&f->water);
+    else if (f->place != place) f->water.next = 1U + (unsigned)(0.2f * FART_RATE);
+#endif
     f->place = place;
     c->er_count = 0;
     c->hp_a = r->hp_hz > 0 ? expf_(-2.0f * PI_F * r->hp_hz / FART_RATE) : 0;
@@ -281,6 +288,78 @@ void fart_place_set(fart_t *f, unsigned place)
     c->echo_fb = r->echo_fb; c->echo_gain = r->echo_ms > 0 ? r->echo_gain : 0;
     f->idle_blocks = 0;
 }
+
+#ifdef FART_TRAIL
+/* ---- water ---- */
+static void bubble_start(fart_water_t *w, float hz, float seconds, float amp)
+{
+    fart_bubble_t *b = &w->bubble[w->slot++ % FART_BUBBLES];
+    b->phase = 0; b->inc = hz / FART_RATE; b->env = 1.0f; b->attack = 0; b->amp = amp;
+    b->decay = expf_(-1.0f / (seconds * FART_RATE));
+    b->grow = 1.3f * b->inc / (seconds * FART_RATE); /* climbs towards x2.3 */
+}
+/* One thing hits the water: always a plop, bigger ones often splash too. */
+static __attribute__((noinline)) void water_hit(fart_water_t *w, float wet)
+{
+    float size = clampf(0.15f + 0.35f * wet + 0.5f * rand01(&w->seed), 0.0f, 1.0f);
+    bubble_start(w, 270.0f * exp2f_(1.4f * (1.0f - size) + 0.2f * noise(&w->seed)), 0.03f + 0.045f * size, 0.22f + 0.22f * size);
+    ++w->plops;
+    unsigned splash = rand01(&w->seed) < 0.15f + 0.6f * wet * size;
+    svf_set(&w->tone, 1500.0f + 1500.0f * rand01(&w->seed), 0.9f, FART_RATE);
+    w->splash = splash ? 0.2f + 0.28f * size : 0.06f; /* a small tick when it only plops */
+    w->splash_env = 0;
+    w->splash_decay = expf_(-1.0f / (FART_RATE * (splash ? 0.04f + 0.07f * size : 0.006f)));
+    if (splash) {
+        ++w->splashes;
+        w->drops = 2U + (unsigned)(6.0f * size * rand01(&w->seed));
+        w->drop_wait = (unsigned)((0.05f + 0.06f * rand01(&w->seed)) * FART_RATE);
+    }
+}
+/* WET sets how often things land and how much they splash; 0 is a dry bowl. */
+static float water_sample(fart_t *f)
+{
+    fart_water_t *w = &f->water;
+    float wet = f->wet_amt, y = 0;
+    if (wet > 0 && f->active && w->next && !--w->next) {
+        water_hit(w, wet);
+        w->next = 1U + (unsigned)((0.3f + 1.4f * rand01(&w->seed)) * FART_RATE / (0.5f + 2.0f * wet));
+    }
+    if (w->last && !--w->last && wet > 0) water_hit(w, wet); /* the parting plop */
+    if (w->drops && !--w->drop_wait) {
+        --w->drops;
+        bubble_start(w, 900.0f * exp2f_(1.5f * rand01(&w->seed)), 0.008f + 0.012f * rand01(&w->seed), 0.05f + 0.1f * rand01(&w->seed));
+        w->drop_wait = 1U + (unsigned)((0.015f + 0.07f * rand01(&w->seed)) * FART_RATE);
+    }
+    for (unsigned k = 0; k < FART_BUBBLES; ++k) {
+        fart_bubble_t *b = &w->bubble[k];
+        if (b->env < 1e-4f) { b->env = 0; continue; }
+        b->phase += b->inc; if (b->phase >= 1.0f) b->phase -= 1.0f;
+        b->inc += b->grow; b->grow *= b->decay;
+        b->attack += 0.015f * (1.0f - b->attack);
+        float u = 4.0f * b->phase;
+        u = u < 1.0f ? u : u < 3.0f ? 2.0f - u : u - 4.0f;
+        y += b->amp * b->env * b->attack * sin_(0.5f * PI_F * u);
+        b->env *= b->decay;
+    }
+    if (w->splash > 1e-4f) {
+        w->splash_env += 0.006f * (1.0f - w->splash_env);
+        y += svf_bp(&w->tone, noise(&w->seed)) * w->splash * w->splash_env;
+        w->splash *= w->splash_decay;
+    } else w->splash = 0;
+    return y;
+}
+static unsigned water_busy(const fart_water_t *w)
+{
+    unsigned busy = w->last || w->drops || w->splash > 0;
+    for (unsigned k = 0; k < FART_BUBBLES; ++k) busy |= w->bubble[k].env > 0;
+    return busy;
+}
+static void water_clear(fart_water_t *w)
+{
+    memset(w->bubble, 0, sizeof w->bubble);
+    w->splash = 0; w->next = w->last = w->drops = 0;
+}
+#endif
 
 /* ---- voice ---- */
 static void derive(fart_t *f)
@@ -334,6 +413,9 @@ void fart_init(fart_t *f, uint32_t seed)
 {
     memset(f, 0, sizeof *f);
     f->seed = seed ? seed : 0x2545f491u;
+#ifdef FART_TRAIL
+    f->water.seed = f->seed ^ 0x5bd1e995u; if (!f->water.seed) f->water.seed = 1;
+#endif
     static const float def[FART_PARAMS] = {0.5f, 0.5f, 0.2f, 0.3f, 0.55f, 0.1f, 0.3f, 0.2f,
                                            0.5f, 0.4f, 0.8f, 0.8f,
 #ifdef FART_TRAIL
@@ -357,6 +439,10 @@ void fart_note(fart_t *f, unsigned note, unsigned velocity, unsigned oneshot)
     f->gas = 1.0f; f->gate = 1; f->oneshot = oneshot; f->active = 1; f->idle_blocks = 0;
     f->clamp = 0; f->rolled = 1; /* the first opening is never a sputter */
     f->hiss_env = 1.0f; f->note_cycles = f->cycles;
+#ifdef FART_TRAIL
+    f->water.last = 0;
+    f->water.next = 1U + (unsigned)((0.1f + 0.3f * rand01(&f->water.seed)) * FART_RATE);
+#endif
     /* A new note snaps the valve: the push jumps halfway and the cavity
      * starts at the threshold, so the first pulse lands within a few ms. */
     float target = f->velocity * 0.45f + 0.55f;
@@ -373,6 +459,9 @@ void fart_silence(fart_t *f)
     f->comb_z = f->fdn_acc = f->echo_acc = f->echo_out = f->echo_prev = 0;
     memset(f->fdn_z, 0, sizeof f->fdn_z);
     f->fdn_out[0] = f->fdn_out[1] = f->fdn_prev[0] = f->fdn_prev[1] = 0;
+#ifdef FART_TRAIL
+    water_clear(&f->water);
+#endif
     f->idle_blocks = IDLE;
 }
 unsigned fart_busy(const fart_t *f) { return f->active || f->idle_blocks < IDLE; }
@@ -541,6 +630,9 @@ int fart_render(fart_t *f, float *out, unsigned frames)
             if (c->mode_gain[m] > 0) x += c->mode_gain[m] * svf_bp(&c->mode[m], x);
         if (c->drive > 0) x = softclip(x * (1.0f + c->drive)) * (1.0f / (1.0f + 0.5f * c->drive));
         float d = x * c->level;
+#ifdef FART_TRAIL
+        if (f->place == FART_TOILET_BOWL) d += water_sample(f);
+#endif
         /* Early reflections. */
         f->er[f->er_pos & (FART_ER_LEN - 1)] = to_line(d);
         float el = 0, er = 0;
@@ -616,7 +708,16 @@ int fart_render(fart_t *f, float *out, unsigned frames)
         if (m > peak) peak = m;
     }
     /* The voice ends when the push has gone and the flap has settled. */
-    if (f->active && (!f->gate || f->gas <= 0) && f->push < 0.003f && f->flap <= 0 && f->burst_env < 1e-3f) f->active = 0;
+    if (f->active && (!f->gate || f->gas <= 0) && f->push < 0.003f && f->flap <= 0 && f->burst_env < 1e-3f) {
+        f->active = 0;
+#ifdef FART_TRAIL
+        if (f->place == FART_TOILET_BOWL && f->wet_amt > 0)
+            f->water.last = 1U + (unsigned)((0.12f + 0.4f * rand01(&f->water.seed)) * FART_RATE);
+#endif
+    }
+#ifdef FART_TRAIL
+    if (water_busy(&f->water)) { f->idle_blocks = 0; return 1; }
+#endif
     if (!f->active) {
         /* Hold the place running through its longest delay before idling. */
         unsigned hold = 8 + (c->echo_gain > 0 ? (unsigned)(c->echo_delay * 8U / frames) + 8 : 0);

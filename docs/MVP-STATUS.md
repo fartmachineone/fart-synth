@@ -51,7 +51,10 @@ All harness checks pass (`node tests/fart-harness.mjs`, 11 s). WAVs and
   16 types default to 0, 0, 0, 64 and render byte-identical to before. Browser
   saves use 748-byte records; both older layouts still load.
 - **TOILET BOWL place (browser build only)**: ceramic cavity at 230 Hz, hollow
-  ring across the bowl, small tiled room behind. Ninth place, after STADIUM PA.
+  ring across the bowl, small tiled room behind. Ninth place, after STADIUM PA. Things land in the
+  water while the note sounds and again just after it ends: plops (a sine that climbs
+  as it dies), splashes (noise burst plus droplets). WET sets how often and how
+  splashy, 0 is dry; PLACE MIX sets the level.
 - **8 places**, same short QUICKIE in each. RT60 estimate (Schroeder T20):
   open air 0.15, jeans 0.06, under covers 0.06, hard chair 0.12,
   bathroom 0.72, stairwell 3.81, church pew 5.34, stadium PA 2.67 s

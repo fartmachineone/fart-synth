@@ -52,6 +52,22 @@ enum { FART_ER_LEN = 1024, FART_COMB_LEN = 1024, FART_FDN_LEN = 1024, FART_ECHO_
 typedef struct { float lp, bp, g, r, h; } fart_svf_t;
 typedef struct { float z1, z2, b0, a1, a2; } fart_lp2_t;
 
+#ifdef FART_TRAIL
+/* Water in the toilet bowl. A plop is a bubble: a sine that climbs as it
+ * dies. A splash is a noise burst plus a few droplets (small bubbles).
+ * Its own random seed, so the voice is the same with and without it. */
+enum { FART_BUBBLES = 6 };
+typedef struct { float phase, inc, grow, env, decay, amp, attack; } fart_bubble_t;
+typedef struct {
+    fart_bubble_t bubble[FART_BUBBLES];
+    float splash, splash_env, splash_decay;
+    fart_svf_t tone;
+    unsigned next, last, drops, drop_wait, slot; /* waits in samples; 0 = none */
+    unsigned plops, splashes;                    /* counted for the harness */
+    uint32_t seed;
+} fart_water_t;
+#endif
+
 /* Derived place settings (computed by fart_place_set). */
 typedef struct {
     float hp_a, ls_a, ls_gain, hs_a, hs_gain, level, drive;
@@ -101,6 +117,9 @@ typedef struct fart {
     float hp_x, hp_y, ls_z, hs_z, comb_z, fdn_z[4];
     float fdn_acc, fdn_out[2], fdn_prev[2], echo_acc, echo_out, echo_prev;
     float place_energy;
+#ifdef FART_TRAIL
+    fart_water_t water;
+#endif
     unsigned er_pos, comb_pos, fdn_pos, echo_pos, phase4, phase8;
     int16_t er[FART_ER_LEN], comb[FART_COMB_LEN];
     int16_t fdn[4][FART_FDN_LEN], echo[FART_ECHO_LEN];
