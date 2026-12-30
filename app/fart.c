@@ -19,7 +19,7 @@ static FM1_AUDIO_CODE void barrier(void)
 #endif
 }
 
-/* Sixteen factory types; SAVE on the fart page stores edits (see Storage).
+/* Factory types; SAVE on the fart page stores edits (see Storage).
  * Parameters: PRESSURE TENSION WET CHEEK | VOLUME SPUTTER ROUGH STRAIN |
  * SIZE BRIGHT PLACE-MIX LEVEL, all 0..127. */
 static const struct fart_type factory[FART_TYPES] = {
@@ -39,6 +39,10 @@ static const struct fart_type factory[FART_TYPES] = {
     {{ 72,  58,  20,  40,  75,  20,  45,  25,  67,  55, 110,  96}, FART_STAIRWELL,    "STAIRWELL"},
     {{ 58,  66,  15,  30,  90,  30,  35,  30,  63,  45, 115,  96}, FART_CHURCH_PEW,   "CHURCH PEW"},
     {{ 90,  40,  30,  60,  80,  10,  55,  30,  87,  60, 110,  92}, FART_STADIUM_PA,   "STADIUM"},
+#ifdef FART_TRAIL
+    /* Long; climbs in pitch and fades as the gas runs out (load_type). */
+    {{ 64,  44,  12,   8, 122,   3,  16,  20,  55,  60, 100,  98}, FART_OPEN_AIR,     "TRAIL OFF"},
+#endif
 };
 
 /* Control-owned state, read by the audio ISR. Byte stores are atomic on
@@ -177,7 +181,8 @@ const struct fart_type *fart_type_get(unsigned type) { return type < FART_TYPES 
 void fart_all_off(void) { push(&rings[0], (uint32_t)EV_ALL_OFF << 16); }
 
 /* ---- Storage. One 4 KiB sector at GROOVE_FART_OFFSET, carved off the top
- * of the sample bank below the DX7 library. Six 656-byte records are
+ * of the sample bank below the DX7 library. Six 656-byte records (680 in
+ * the browser build, which has one more type) are
  * appended in turn (version, sequence, CRC); the valid record with the
  * newest sequence wins, so a torn write falls back to the one before and
  * the sector is erased once per six saves. When it is full, the new record
@@ -197,7 +202,7 @@ struct store {
 };
 struct journal { uint32_t magic, crc, commit; };
 enum { STORE_SLOTS = FM1_FLASH_SECTOR_BYTES / sizeof(struct store) };
-_Static_assert(sizeof(struct store) == 656, "fart store record layout");
+_Static_assert(sizeof(struct store) == 272 + 24 * FART_TYPES, "fart store record layout");
 _Static_assert(STORE_SLOTS == 6, "six records per sector");
 _Static_assert(sizeof(struct journal) + sizeof(struct store) <= FM1_FLASH_SECTOR_BYTES, "journal fits staging");
 _Static_assert(GROOVE_FART_OFFSET % FM1_FLASH_SECTOR_BYTES == 0 &&
@@ -260,6 +265,29 @@ static void store_apply(void)
             kit_maps[p][i] = (uint8_t)(record.kit[p][i] % FART_TYPES);
     store_sequence = record.sequence;
 }
+#ifdef FART_TRAIL
+/* Browser saves made with 16 types: 656-byte records on their own stride.
+ * Only read when no current record exists; the next SAVE writes the new
+ * layout. The extra type keeps its factory settings. */
+static int store_load_16(void)
+{
+    enum { TYPES = 16 * sizeof(struct fart_type), HEAD = offsetof(struct store, types), BYTES = HEAD + TYPES + sizeof record.kit + 4 };
+    static uint8_t old[BYTES];
+    int found = 0; uint32_t sequence = 0;
+    for (unsigned i = 0; i < FM1_FLASH_SECTOR_BYTES / BYTES; ++i) {
+        struct store head; uint32_t crc;
+        if (fm1_flash_read(GROOVE_FART_OFFSET + i * (uint32_t)BYTES, old, BYTES)) return 0;
+        memcpy(&head, old, HEAD); memcpy(&crc, old + BYTES - 4, 4);
+        if (head.magic != STORE_MAGIC || head.version != STORE_VERSION || head.bytes != BYTES ||
+            crc != ~groove_crc32(~0U, old, BYTES - 4) || (found && !newer(head.sequence, sequence))) continue;
+        found = 1; sequence = record.sequence = head.sequence;
+        memcpy(record.types, factory, sizeof record.types);
+        memcpy(record.types, old + HEAD, TYPES);
+        memcpy(record.kit, old + HEAD + TYPES, sizeof record.kit);
+    }
+    return found;
+}
+#endif
 static void store_load(void)
 {
     store_loaded = 1;
@@ -268,6 +296,9 @@ static void store_load(void)
     /* A committed journal is authoritative until its copy verifies; boot
      * only reads it, the next storage write finishes the copy. */
     if (journal_read() == 1 || store_scan(&empty) >= 0) store_apply();
+#ifdef FART_TRAIL
+    else if (store_load_16()) store_apply();
+#endif
     kit_slot = 0xffU; /* fart_poll reloads the current slot's map */
     ++edit_revision;
 }
@@ -347,6 +378,9 @@ static FM1_AUDIO_CODE void load_type(unsigned type)
     const struct fart_type *t = &types[type % FART_TYPES];
     for (unsigned k = 0; k < FART_PARAMS; ++k) fart_set(&voice, k, (float)t->param[k] * (1.0f / 127.0f));
     if (t->place != voice.place) fart_place_set(&voice, t->place);
+#ifdef FART_TRAIL
+    voice.trail = type == FART_TRAIL_OFF ? 1.6f : 0.0f;
+#endif
     sounding_type = type;
 }
 static FM1_AUDIO_CODE void handle(uint32_t event, unsigned track)

@@ -38,6 +38,12 @@ All harness checks pass (`node tests/fart-harness.mjs`, 11 s). WAVs and
   only, centroid 1.95 kHz), sound length 0.24 s (QUICKIE) to 3.98 s
   (CHURCH PEW), centroids 270-1037 Hz, dominant octave band 250 Hz for 12
   of 16.
+- **Type 17, TRAIL OFF (browser build only)**: a long note that climbs in
+  pitch and fades as the gas runs out. Held at C4 it lasts about 6.4 s, rises
+  about 10 semitones and drops about 20 dB; higher keys are shorter. Guarded by
+  `FART_TRAIL` (set from `FM1_OPEN_WEB`), because the device image has no
+  flash to spare; the device build keeps 16 types. Browser saves use 680-byte
+  records; older 16-type saves still load.
 - **8 places**, same short QUICKIE in each. RT60 estimate (Schroeder T20):
   open air 0.15, jeans 0.06, under covers 0.06, hard chair 0.12,
   bathroom 0.72, stairwell 3.81, church pew 5.34, stadium PA 2.67 s

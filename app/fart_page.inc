@@ -4,7 +4,7 @@
  * EDIT on the fart track opens it. PRESETS picks the type (in kit mode, the
  * selected pad's type), ALGORITHM the type's place, SELECT the knob page
  * (1-3), K1-K4 edit the type. Keys play; in kit mode a key also selects
- * its pad for editing. SAVE here stores the 16 types and every project
+ * its pad for editing. SAVE here stores all the types and every project
  * slot's kit map in the fart flash sector (fart_save); the stock project
  * save is one page away. */
 static unsigned fart_knob_page, fart_pad;

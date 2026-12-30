@@ -17,7 +17,12 @@
 #include "fm1.h"
 #include "fart_core.h"
 
-enum { FART_TYPES = 16, FART_NAME = 11, FART_KIT_PADS = 16, FART_NO_TRACK = 0xff };
+#ifdef FART_TRAIL
+enum { FART_TYPES = 17, FART_TRAIL_OFF = 16 }; /* the browser build's extra type */
+#else
+enum { FART_TYPES = 16 };
+#endif
+enum { FART_NAME = 11, FART_KIT_PADS = 16, FART_NO_TRACK = 0xff };
 /* 24 bytes: the unit the fart sector (GROOVE_FART_OFFSET) stores. */
 struct fart_type {
     uint8_t param[FART_PARAMS]; /* 0..127 */
@@ -39,7 +44,7 @@ void fart_param_edit(unsigned type, unsigned param, int delta);
 const struct fart_type *fart_type_get(unsigned type);
 void fart_all_off(void);
 
-/* Storage: the 16 types and one kit map (pad -> type) per project slot live
+/* Storage: all the types and one kit map (pad -> type) per project slot live
  * in RAM and are written to the fart sector by SAVE on the fart page. The
  * kit map follows the current project slot. */
 enum { FART_SAVE_BLOCKED = 1 };  /* a legacy sample bank covers the sector */

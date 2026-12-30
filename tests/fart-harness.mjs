@@ -2,7 +2,7 @@
 // Fart synth harness: drives the browser simulator like a player would
 // (ACTIONS -> FART TRACK, EDIT, PRESETS/ALGORITHM/SELECT/K1-K4, keys, SEQ,
 // PLAY), writes WAVs to renders/ and checks what can be checked without ears.
-//   node tests/fart-harness.mjs [section ...]   sections: types places pitch knobs seq store cpu
+//   node tests/fart-harness.mjs [section ...]   sections: types trail places pitch knobs seq store cpu
 import fs from 'node:fs';
 import path from 'node:path';
 import { Sim, loadModule, ROOT, SR, BLOCK, BTN, ENC, PAGE, FLASH } from './lib/sim.mjs';
@@ -23,7 +23,7 @@ const src = fs.readFileSync(path.join(ROOT, 'app/fart.c'), 'utf8');
 const TYPES = [...src.matchAll(/\}, (FART_[A-Z_]+),\s+"([^"]+)"\}/g)].map(m => ({ place: m[1], name: m[2] }));
 const PLACES = ['OPEN AIR', 'JEANS', 'UNDER COVERS', 'HARD CHAIR', 'BATHROOM', 'STAIRWELL', 'CHURCH PEW', 'STADIUM PA'];
 const PARAMS = ['PRESSURE', 'TENSION', 'WET', 'CHEEK', 'VOLUME', 'SPUTTER', 'ROUGH', 'STRAIN', 'SIZE', 'BRIGHT', 'PLACE MIX', 'LEVEL'];
-if (TYPES.length !== 16) throw Error(`parsed ${TYPES.length} factory types from app/fart.c`);
+if (TYPES.length !== 17) throw Error(`parsed ${TYPES.length} factory types from app/fart.c`);
 
 function fartSim(track = 1) {
   const sim = new Sim(module);
@@ -60,7 +60,7 @@ function table(title, rows, cols) {
 // ---------------------------------------------------------------- types
 if (want('types')) {
   const rows = [];
-  for (let t = 0; t < 16; t++) {
+  for (let t = 0; t < TYPES.length; t++) {
     const sim = fartSim();
     sim.turn(ENC.PRESETS, t);
     const long = /STAIRWELL|CHURCH|STADIUM|BATHROOM/.test(TYPES[t].place);
@@ -73,8 +73,37 @@ if (want('types')) {
     rows.push({ n: t + 1, name: TYPES[t].name, place: TYPES[t].place.slice(5), ...row(s) });
   }
   report.types = rows;
-  table('16 factory types (key C4 held 1.0 s)', rows, [['n', 3], ['name', 11], ['place', 13], ['duration', 9], ['rmsDb', 7], ['peakDb', 7],
+  table(`${TYPES.length} factory types (key C4 held 1.0 s)`, rows, [['n', 3], ['name', 11], ['place', 13], ['duration', 9], ['rmsDb', 7], ['peakDb', 7],
     ['centroid', 9], ['band', 6], ['pulseHz', 8], ['formant', 8], ['tail', 6], ['nan', 4], ['clip', 4]]);
+}
+
+// ---------------------------------------------------------------- trail
+// TRAIL OFF held to the end: long, climbs in pitch, fades, and ends by itself.
+if (want('trail')) {
+  const type = TYPES.findIndex(t => t.name === 'TRAIL OFF'), rows = [];
+  for (const key of [0, 7, 14]) {
+    const sim = fartSim();
+    sim.turn(ENC.PRESETS, type);
+    const r = play(sim, key, 14, 15), s = stats(r), x = mono(r); sane(`trail key ${key}`, s);
+    if (key === 7) writeWav(path.join(OUT, 'trail-off-held.wav'), r.left, r.right);
+    // Pulse rate (median of 5 short windows) and RMS in tenths of the note.
+    const n = Math.round(s.duration * SR), tenth = Math.floor(n / 10);
+    const hz = [], level = [];
+    for (let i = 0; i < 10; i++) {
+      const a = Math.round(0.01 * SR) + i * tenth, w = Math.round(0.08 * SR), v = [];
+      for (let k = 0; k < 5; k++) { const p = a + Math.floor(k * (tenth - w) / 4); v.push(pulseRate(x, p, p + w).hz); }
+      hz.push(v.sort((p, q) => p - q)[2]);
+      let e = 0; for (let k = a; k < a + tenth; k++) e += x[k] * x[k];
+      level.push(10 * Math.log10(e / tenth + 1e-20));
+    }
+    const rise = 12 * Math.log2(hz[8] / hz[0]), fade = level[0] - level[9];
+    check(s.duration > 3.5 && s.duration < 12, `trail key ${key}: lasts ${f1(s.duration)} s`);
+    check(rise > 7, `trail key ${key}: pitch rises only ${f1(rise)} st`);
+    check(fade > 12, `trail key ${key}: fades only ${f1(fade)} dB`);
+    rows.push({ key, duration: f1(s.duration), rise: f1(rise), fade: f1(fade), hz: hz.map(v => Math.round(v)).join(' '), level: level.map(v => Math.round(v)).join(' ') });
+  }
+  report.trail = rows;
+  table('TRAIL OFF held to the end, by tenths of the note', rows, [['key', 4], ['duration', 9], ['rise', 6], ['fade', 6], ['hz', 44], ['level', 40]]);
 }
 
 // ---------------------------------------------------------------- places
@@ -277,7 +306,7 @@ if (want('seq')) {
 // blocks the sector without touching it; stock project bytes are unchanged.
 if (want('store')) {
   const u32 = (b, at) => (b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24) >>> 0;
-  const RECORD = 656, KIT = 396;
+  const RECORD = 680, KIT = 420;
   const records = flash => {
     const out = [];
     for (let i = 0; i < 6; i++) {
@@ -299,7 +328,7 @@ if (want('store')) {
   const KEY = 4, pad = keyType(a, KEY); // identity map: type == pad
   check(pad >= 0, 'key on the 808 fart track played nothing');
   a.turn(ENC.PRESETS, 5);                  // that pad now plays type pad+5
-  const edited = (pad + 5) % 16;
+  const edited = (pad + 5) % TYPES.length;
   a.setKnob(0, 9);                         // PRESSURE of that type
   check(keyType(a, KEY) === edited, 'PRESETS did not remap the pad');
   check(records(a.flash()).length === 0, 'fart sector written before SAVE');
@@ -325,7 +354,7 @@ if (want('store')) {
   f = b.flash(); recs = records(f);
   check(recs.length === 1 && recs[0].slot === 0 && recs[0].seq === 7, `after 7 saves: ${JSON.stringify(recs)}`);
   check(f.subarray(FLASH.STAGE, FLASH.STAGE + 4096).every(v => v === 255), 'staging sector not released after compaction');
-  const c = fart808(f), want7 = (edited + 6) % 16;
+  const c = fart808(f), want7 = (edited + 6) % TYPES.length;
   check(keyType(c, KEY) === want7, `after compaction and power cycle pad plays ${keyType(c, KEY)}, wanted ${want7}`);
   // Interrupted compaction: journal committed, sector already erased. Boot reads the
   // journal; the next storage write finishes the copy.
@@ -333,7 +362,7 @@ if (want('store')) {
     const g = c.flash(); const rec = g.slice(FLASH.FART, FLASH.FART + RECORD);
     g.fill(255, FLASH.STAGE, FLASH.STAGE + 4096);
     g.set([0x46, 0x4d, 0x46, 0x4a], FLASH.STAGE); // JOURNAL_MAGIC 0x4a464d46, little endian
-    g.set(rec.subarray(652, 656), FLASH.STAGE + 4); g.fill(0, FLASH.STAGE + 8, FLASH.STAGE + 12); g.set(rec, FLASH.STAGE + 12);
+    g.set(rec.subarray(676, 680), FLASH.STAGE + 4); g.fill(0, FLASH.STAGE + 8, FLASH.STAGE + 12); g.set(rec, FLASH.STAGE + 12);
     g.fill(255, FLASH.FART, FLASH.FART + 4096);
     const d = fart808(g);
     check(keyType(d, KEY) === want7, 'committed journal not used after an interrupted compaction');
@@ -342,6 +371,22 @@ if (want('store')) {
     check(r2.length === 2 && r2[0].seq === 7 && r2[1].seq === 8 && h.subarray(FLASH.STAGE, FLASH.STAGE + 4096).every(v => v === 255),
       `journal not finished before the next record: ${JSON.stringify(r2)}`);
     check(keyType(fart808(h), KEY) === want7, 'record after journal recovery lost the kit map');
+  }
+  // A save from the 16-type build (656-byte record) still loads, and the next
+  // SAVE appends the new layout after it.
+  {
+    const rec = f.slice(FLASH.FART, FLASH.FART + RECORD), g = f.slice(), old = new Uint8Array(656);
+    old.set(rec.subarray(0, 396)); old.set(rec.subarray(KIT, KIT + 256), 396);
+    old[6] = 656 & 255; old[7] = 656 >> 8;
+    let crc = ~0; for (const v of old.subarray(0, 652)) { crc ^= v; for (let k = 0; k < 8; k++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); }
+    new DataView(old.buffer).setUint32(652, ~crc >>> 0, true);
+    g.fill(255, FLASH.FART, FLASH.FART + 4096); g.set(old, FLASH.FART);
+    const m = fart808(g);
+    check(keyType(m, KEY) === want7, '16-type save: kit map not loaded');
+    m.tap(BTN.SAVE); m.idle(0.05);
+    const h = m.flash(), at = FLASH.FART + RECORD;
+    check(u32(h, at) === 0x31464d46 && u32(h, at + 8) === 8 && h[at + 12 + 24 * edited] === 9, '16-type save: not carried into the new layout');
+    check(keyType(fart808(h), KEY) === want7, '16-type save: lost after re-saving');
   }
   // Legacy bank larger than the new limit: sector left alone, factory types used.
   {
@@ -368,7 +413,7 @@ if (want('store')) {
     check(keyType(p, KEY) === pad, 'project slot 3 inherited slot 1\'s kit map');
     p.turn(ENC.PRESETS, 2); p.tap(BTN.SAVE); p.idle(0.05);
     const g = p.flash(), r = records(g);
-    check(r.length === 1 && g[r[0].at + KIT + pad] === edited && g[r[0].at + KIT + 32 + pad] === (pad + 2) % 16,
+    check(r.length === 1 && g[r[0].at + KIT + pad] === edited && g[r[0].at + KIT + 32 + pad] === (pad + 2) % TYPES.length,
       `per-project kit maps not stored separately: ${r.length ? [g[r[0].at + KIT + pad], g[r[0].at + KIT + 32 + pad]] : 'no record'}`);
   }
   report.store = { pad, edited, saves: 7, ok: true };

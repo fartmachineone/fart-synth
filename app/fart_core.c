@@ -342,6 +342,11 @@ static void new_cycle_thresholds(fart_t *f)
     /* Rough: per-cycle jitter of threshold, charge time and pulse height. */
     float th = f->th_base * (1.0f + 0.5f * f->rough_amt * noise(&f->seed));
     th *= f->parity ? 1.0f + f->cheek_amt : 1.0f - f->cheek_amt;
+#ifdef FART_TRAIL
+    /* Threshold follows the falling pressure: pulses shrink, and the charge
+     * time no longer stretches, so the pitch is free to climb. */
+    if (f->trail > 0) th *= 0.3f + 0.7f * sqrtf_(f->gas > 0 ? f->gas : 0);
+#endif
     f->th_open = th; f->th_close = th * 0.4f;
     f->jitter = 1.0f + f->rough_amt * noise(&f->seed);
     f->amp = 1.0f + 1.4f * f->rough_amt * noise(&f->seed);
@@ -430,13 +435,25 @@ static inline float voice_sample(fart_t *f)
     y = softclip(y * f->clip_drive) * (1.0f / f->clip_drive);
     /* DC blocker (the clip is asymmetric). */
     float out = y - f->dc_x + 0.995f * f->dc_y; f->dc_x = y; f->dc_y = out;
+#ifdef FART_TRAIL
+    out *= f->trail_gain;
+#endif
     return out;
 }
 
 static void voice_block(fart_t *f)
 {
     if (f->dirty) derive(f);
-    float hz = clampf(f->key_hz * f->f_mult, 12.0f, 900.0f);
+    float rate = f->key_hz * f->f_mult;
+#ifdef FART_TRAIL
+    f->trail_gain = 1.0f;
+    if (f->trail > 0) {
+        float used = 1.0f - clampf(f->gas, 0.0f, 1.0f), bend = used * used;
+        rate *= exp2f_(f->trail * bend); /* slow at first, steepest at the end */
+        f->trail_gain = 1.0f - bend;
+    }
+#endif
+    float hz = clampf(rate, 12.0f, 900.0f);
     float period = FART_RATE / hz, closed = period - OPEN_K * f->open_len;
     if (closed < 0.3f * period) closed = 0.3f * period;
     f->drain_k = DRAIN * (f->flap_hz / FLAP_HZ) / FART_RATE;
@@ -448,6 +465,9 @@ static void voice_block(fart_t *f)
     f->flap_d = 2.0f * f->flap_zeta * w;
     f->flap_d_shut = 1.6f * f->flap_d;
     f->gas_k = 1.0f / (f->len_s * FART_RATE * FLOW_NOM);
+#ifdef FART_TRAIL
+    f->gas_k *= 1.0f / (1.0f + 0.5f * f->trail); /* the climb burns gas faster; make room for it */
+#endif
     /* Faster pulses mean more slope per pulse; keep loudness roughly even. */
     f->rad_gain = 22.0f * sqrtf_(130.0f / hz);
 }

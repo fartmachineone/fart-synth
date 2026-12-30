@@ -22,6 +22,11 @@
 #include <stdint.h>
 
 #define FART_RATE 44100.0f
+/* Trail-off (pitch climbs and level fades as the gas runs out): browser
+ * build only for now, the device image has no flash to spare. */
+#ifdef FM1_OPEN_WEB
+#define FART_TRAIL 1
+#endif
 
 enum fart_param {
     FART_PRESSURE, FART_TENSION, FART_WET, FART_CHEEK,      /* page 1 */
@@ -72,6 +77,9 @@ typedef struct fart {
     float charge_k, drain_k, flap_w2, flap_d, flap_d_shut, gas_k, flap_hz, open_len;
     unsigned pulse_count, tick;
     float leak, hiss_env;
+#ifdef FART_TRAIL
+    float trail, trail_gain; /* octaves climbed over the whole gas; 0 = off */
+#endif
     float ap[4][128];
     unsigned note_cycles;
     /* noise and filters */
