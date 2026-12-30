@@ -22,7 +22,7 @@ embedded wasm, so open it from `file://` or over HTTPS (for example behind
 
 In the simulator: select a track, open ACTIONS (SEQ+EDIT), pick
 **FART TRACK ON / OFF**, press SAVE. EDIT on that track opens the fart page:
-PRESETS = type, ALGORITHM = place, SELECT = knob page 1-3, K1-K4 = the
+PRESETS = type, ALGORITHM = place, SELECT = knob page 1-3 (1-4 in the browser), K1-K4 = the
 parameters. On the 808 track the fart track runs in kit mode: each pad
 plays a type (pad n -> type n+1), and pressing a key on the fart page picks
 that pad so PRESETS sets its type. SAVE on the fart page stores the 16
@@ -42,8 +42,14 @@ All harness checks pass (`node tests/fart-harness.mjs`, 11 s). WAVs and
   pitch and fades as the gas runs out. Held at C4 it lasts about 5.5 s, rises
   about 10 semitones and drops about 20 dB; higher keys are shorter. Guarded by
   `FART_TRAIL` (set from `FM1_OPEN_WEB`), because the device image has no
-  flash to spare; the device build keeps 16 types. Browser saves use 680-byte
-  records; older 16-type saves still load.
+  flash to spare; the device build keeps 16 types.
+- **Knob page 4 (browser build only), every type**: HOLD (share of the gas
+  before the tail starts, up to 90%), CLIMB (0 to 3 octaves up), FADE (0 none,
+  64 fades to nothing at the end, 127 sooner), ECHO (x1/4 to x4 on the place's
+  reverb time and the stadium's repeats, 64 = as designed; above 64 the places
+  without a room gain one). HOLD does nothing without CLIMB or FADE. The first
+  16 types default to 0, 0, 0, 64 and render byte-identical to before. Browser
+  saves use 748-byte records; both older layouts still load.
 - **8 places**, same short QUICKIE in each. RT60 estimate (Schroeder T20):
   open air 0.15, jeans 0.06, under covers 0.06, hard chair 0.12,
   bathroom 0.72, stairwell 3.81, church pew 5.34, stadium PA 2.67 s

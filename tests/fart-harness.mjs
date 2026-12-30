@@ -2,7 +2,7 @@
 // Fart synth harness: drives the browser simulator like a player would
 // (ACTIONS -> FART TRACK, EDIT, PRESETS/ALGORITHM/SELECT/K1-K4, keys, SEQ,
 // PLAY), writes WAVs to renders/ and checks what can be checked without ears.
-//   node tests/fart-harness.mjs [section ...]   sections: types trail places pitch knobs seq store cpu
+//   node tests/fart-harness.mjs [section ...]   sections: types trail tails echo places pitch knobs seq store cpu
 import fs from 'node:fs';
 import path from 'node:path';
 import { Sim, loadModule, ROOT, SR, BLOCK, BTN, ENC, PAGE, FLASH } from './lib/sim.mjs';
@@ -22,7 +22,7 @@ const pad = (s, n) => String(s).padEnd(n);
 const src = fs.readFileSync(path.join(ROOT, 'app/fart.c'), 'utf8');
 const TYPES = [...src.matchAll(/\}, (FART_[A-Z_]+),\s+"([^"]+)"\}/g)].map(m => ({ place: m[1], name: m[2] }));
 const PLACES = ['OPEN AIR', 'JEANS', 'UNDER COVERS', 'HARD CHAIR', 'BATHROOM', 'STAIRWELL', 'CHURCH PEW', 'STADIUM PA'];
-const PARAMS = ['PRESSURE', 'TENSION', 'WET', 'CHEEK', 'VOLUME', 'SPUTTER', 'ROUGH', 'STRAIN', 'SIZE', 'BRIGHT', 'PLACE MIX', 'LEVEL'];
+const PARAMS = ['PRESSURE', 'TENSION', 'WET', 'CHEEK', 'VOLUME', 'SPUTTER', 'ROUGH', 'STRAIN', 'SIZE', 'BRIGHT', 'PLACE MIX', 'LEVEL', 'HOLD', 'CLIMB', 'FADE', 'ECHO'];
 if (TYPES.length !== 17) throw Error(`parsed ${TYPES.length} factory types from app/fart.c`);
 
 function fartSim(track = 1) {
@@ -33,7 +33,7 @@ function fartSim(track = 1) {
   return sim;
 }
 // SELECT moves one knob page per detent, like the other page selectors.
-function knobPage(sim, page) { for (let i = 0; i < 2; i++) sim.turn(ENC.SELECT, -1); for (let i = 0; i < page; i++) sim.turn(ENC.SELECT, 1); }
+function knobPage(sim, page) { for (let i = 0; i < 3; i++) sim.turn(ENC.SELECT, -1); for (let i = 0; i < page; i++) sim.turn(ENC.SELECT, 1); }
 function setParam(sim, p, v) { knobPage(sim, p >> 2); sim.setKnob(p & 3, v); }
 // Hold a key from 10 ms for `hold` seconds; render `total` seconds.
 function play(sim, key, hold, total) {
@@ -108,6 +108,56 @@ if (want('trail')) {
   }
   report.trail = rows;
   table('TRAIL OFF held to the end, by tenths of the note', rows, [['key', 4], ['duration', 9], ['rise', 6], ['fade', 6], ['drops', 6], ['hz', 44], ['level', 40]]);
+}
+
+// ---------------------------------------------------------------- tails
+// CLIMB, FADE and HOLD on every type, held to the end: sane output, the end
+// climbs against the same type without them, and FADE quiets it.
+if (want('tails')) {
+  const rows = [];
+  for (let t = 0; t < TYPES.length; t++) {
+    if (TYPES[t].name === 'SILENT') continue; // never opens: no pulse to climb
+    const run = (hold, climb, fade) => {
+      const sim = fartSim(); sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, (8 - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' '))) % 8);
+      setParam(sim, 5, 0); // no sputter: its gaps hide the pitch
+      setParam(sim, 12, hold); setParam(sim, 13, climb); setParam(sim, 14, fade);
+      // Valve openings per block: the true pulse rate, and the longest stall.
+      const count = []; let last = sim.x.fart_test_cycles();
+      const r = sim.render(14, b => { if (b === 3) sim.key(0, 1); if (b > 3) { const c = sim.x.fart_test_cycles(); count.push(c - last); last = c; } });
+      sim.key(0, 0);
+      const s = stats(r), x = mono(r); sane(`tail ${TYPES[t].name}`, s);
+      const end = count.findLastIndex(c => c > 0) + 1, sum = (a, b) => count.slice(a, b).reduce((p, q) => p + q, 0);
+      const hz = (a, b) => { const p = Math.round(a * end), q = Math.max(p + 1, Math.round(b * end)); return sum(p, q) / ((q - p) * BLOCK / SR); };
+      let stall = 0, runs = 0; for (const c of count.slice(0, Math.round(0.85 * end))) { runs = c ? 0 : runs + 1; stall = Math.max(stall, runs); }
+      const n = end * BLOCK, off = 4 * BLOCK, level = (a, b) => { const p = Math.round(off + a * n), q = Math.round(off + b * n); let e = 0; for (let k = p; k < q; k++) e += x[k] * x[k]; return 10 * Math.log10(e / (q - p) + 1e-20); };
+      return { s, sec: n / SR, stall: stall * BLOCK / SR * 1000, hz0: hz(0, 0.3), hz1: hz(0.7, 0.95), fade: level(0.05, 0.3) - level(0.8, 0.95) };
+    };
+    const plain = run(0, 0, 0), climb = run(0, 85, 0), fade = run(0, 0, 80), held = run(110, 85, 80);
+    check(fade.fade > plain.fade + 5, `tail ${TYPES[t].name}: FADE only adds ${f1(fade.fade - plain.fade)} dB`);
+    check(climb.stall < 60 && held.stall < 60, `tail ${TYPES[t].name}: stalls ${Math.round(climb.stall)}/${Math.round(held.stall)} ms`);
+    check(12 * Math.log2(climb.hz1 / plain.hz1) > 4, `tail ${TYPES[t].name}: CLIMB ends at ${f1(climb.hz1)} Hz against ${f1(plain.hz1)}`);
+    rows.push({ name: TYPES[t].name, sec: [plain, climb, fade, held].map(v => f1(v.sec)).join('/'), stall: [plain, climb, fade, held].map(v => Math.round(v.stall)).join('/'), plain: `${f1(plain.hz0)}>${f1(plain.hz1)}`, climb: `${f1(climb.hz0)}>${f1(climb.hz1)}`,
+      fades: [plain, climb, fade, held].map(v => f1(v.fade)).join('/'), peak: [plain, climb, fade, held].map(v => f1(v.s.peakDb)).join('/') });
+  }
+  report.tails = rows;
+  table('tails, low key held to the end, open air (Hz = valve openings; stall = longest gap, ms): plain / CLIMB 85 / FADE 80 / all with HOLD 110', rows, [['name', 11], ['sec', 18], ['stall', 16], ['plain', 14], ['climb', 14], ['fades', 22], ['peak', 24]]);
+}
+
+// ---------------------------------------------------------------- echo
+// ECHO at 0 / 64 / 127 in every place: longer each time where there is a room.
+if (want('echo')) {
+  const rows = [];
+  for (let p = 0; p < 8; p++) {
+    const run = v => { const sim = fartSim(); sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, p); setParam(sim, 15, v); const r = play(sim, 7, 0.15, 12), s = stats(r); sane(`echo ${PLACES[p]} ${v}`, s);
+      // The tail must die away and the voice go idle.
+      const e = envelope(mono(r)); check(e[e.length - 2] < e[60] + 1e-6, `echo ${PLACES[p]} ${v}: does not decay`); return s; };
+    const [lo, mid, hi] = [0, 64, 127].map(run), dry = p < 3;
+    check(hi.duration > mid.duration + 0.15, `echo ${PLACES[p]}: 127 lasts ${f1(hi.duration)} s against ${f1(mid.duration)}`);
+    if (!dry && p !== 3) check(lo.duration < mid.duration - 0.1, `echo ${PLACES[p]}: 0 lasts ${f1(lo.duration)} s against ${f1(mid.duration)}`);
+    rows.push({ place: PLACES[p], sec: [lo, mid, hi].map(s => s.duration.toFixed(2)).join('/'), rt60: [lo, mid, hi].map(s => s.rt60.toFixed(2)).join('/'), peak: [lo, mid, hi].map(s => f1(s.peakDb)).join('/') });
+  }
+  report.echo = rows;
+  table('ECHO at 0 / 64 / 127 (QUICKIE, 0.15 s key)', rows, [['place', 13], ['sec', 16], ['rt60', 16], ['peak', 20]]);
 }
 
 // ---------------------------------------------------------------- places
@@ -190,20 +240,22 @@ if (want('knobs')) {
   // is over twice the within-group distance plus 1 dB.
   const TAKES = 4, rows = [];
   const FEATURES = { rmsDb: [v => v, 1.5], duration: [v => Math.log(Math.max(v, 0.01)), 0.2], pulseHz: [v => Math.log(Math.max(v, 1)), 0.15],
-    centroid: [v => Math.log(Math.max(v, 1)), 0.12], rt60: [v => v, 0.12], pulseStrength: [v => v, 0.08], flutter: [v => v, 0.12] };
+    centroid: [v => Math.log(Math.max(v, 1)), 0.12], rt60: [v => v, 0.12], pulseStrength: [v => v, 0.08], flutter: [v => v, 0.12],
+    openings: [v => Math.log(Math.max(v, 1)), 0.15] }; // valve openings in the take
   const mean = a => a.reduce((p, q) => p + q, 0) / a.length;
   const sd = a => { const m = mean(a); return Math.sqrt(a.reduce((p, q) => p + (q - m) ** 2, 0) / Math.max(1, a.length - 1)); };
-  for (let p = 0; p < 12; p++) {
+  for (let p = 0; p < PARAMS.length; p++) {
     const sim = fartSim();
-    if (PARAMS[p] === 'PLACE MIX') { sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, 4); } // QUICKIE in the bathroom: a room to mix
+    if (PARAMS[p] === 'HOLD') { setParam(sim, 13, 100); setParam(sim, 14, 100); } // HOLD needs a climb and a fade to delay
+    if (PARAMS[p] === 'PLACE MIX' || PARAMS[p] === 'ECHO') { sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, 4); } // QUICKIE in the bathroom: a room to mix
     if (PARAMS[p] === 'ROUGH' || PARAMS[p] === 'STRAIN') for (const [q, v] of [[2, 0], [3, 0], [5, 0], [6, 0], [7, 0]]) if (q !== p) setParam(sim, q, v); // steady valve, so the modulation shows
     knobPage(sim, p >> 2);
     const label = sim.knobs()[p & 3].label;
     check(label === PARAMS[p], `knob ${p}: page shows "${label}", expected ${PARAMS[p]}`);
     const total = PARAMS[p] === 'VOLUME' || PARAMS[p] === 'STRAIN' ? 6 : 3;
-    const take = () => { const r = play(sim, 7, 0.8, total); sim.idle(0.3); return r; };
+    const take = () => { const c = sim.x.fart_test_cycles(), r = play(sim, 7, 0.8, total); r.openings = sim.x.fart_test_cycles() - c; sim.idle(0.3); return r; };
     const base = parseInt(sim.knobs()[p & 3].value, 10);
-    const group = value => { sim.setKnob(p & 3, value); const out = []; for (let i = 0; i < TAKES; i++) { const r = take(); out.push({ r, s: stats(r) }); } return out; };
+    const group = value => { sim.setKnob(p & 3, value); const out = []; for (let i = 0; i < TAKES; i++) { const r = take(); out.push({ r, s: { ...stats(r), openings: r.openings } }); } return out; };
     const lo = group(8), hi = group(120);
     writeWav(path.join(OUT, `knob-${String(p + 1).padStart(2, '0')}-${slug(PARAMS[p])}-low.wav`), lo[0].r.left, lo[0].r.right);
     writeWav(path.join(OUT, `knob-${String(p + 1).padStart(2, '0')}-${slug(PARAMS[p])}-high.wav`), hi[0].r.left, hi[0].r.right);
@@ -228,9 +280,9 @@ if (want('knobs')) {
       ...cells, changed: changed.join(',') });
   }
   report.knobs = rows;
-  table(`knobs: low (8) / high (120), ${TAKES} takes each, type CLASSIC (ROUGH and STRAIN with the other wet/cheek/sputter/strain/rough knobs at 0; PLACE MIX on QUICKIE in BATHROOM); spec = within/between dB`, rows,
+  table(`knobs: low (8) / high (120), ${TAKES} takes each, type CLASSIC (ROUGH and STRAIN with the other wet/cheek/sputter/strain/rough knobs at 0; HOLD with CLIMB and FADE at 100; PLACE MIX and ECHO on QUICKIE in BATHROOM); spec = within/between dB`, rows,
     [['param', 10], ['page', 5], ['def', 4], ['spec', 9], ['rmsDb', 12], ['duration', 10], ['pulseHz', 12], ['centroid', 11], ['rt60', 10],
-     ['pulseStrength', 14, 'pulseStrength'], ['flutter', 10], ['changed', 40]]);
+     ['pulseStrength', 14, 'pulseStrength'], ['flutter', 10], ['openings', 12], ['changed', 40]]);
 }
 
 // ---------------------------------------------------------------- sequencer, kit mode
@@ -305,15 +357,15 @@ if (want('seq')) {
 // ---------------------------------------------------------------- storage
 // SAVE on the fart page writes the fart sector; a power cycle (new instance
 // booted from the old flash image, as Simulator.js does from localStorage)
-// brings back the edited type and the 808 kit map; compaction after six
-// saves goes through staging; a legacy sample bank over the new limit
+// brings back the edited type and the 808 kit map; compaction when the
+// sector fills goes through staging; a legacy sample bank over the new limit
 // blocks the sector without touching it; stock project bytes are unchanged.
 if (want('store')) {
   const u32 = (b, at) => (b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24) >>> 0;
-  const RECORD = 680, KIT = 420;
+  const RECORD = 748, TYPE = 28, SLOTS = 5, KIT = 12 + 17 * TYPE;
   const records = flash => {
     const out = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < SLOTS; i++) {
       const at = FLASH.FART + i * RECORD;
       if (u32(flash, at) === 0x31464d46) out.push({ slot: i, seq: u32(flash, at + 8), at });
     }
@@ -344,7 +396,7 @@ if (want('store')) {
     const at = recs[0].at;
     check(f[at + KIT + pad] === edited, `slot 0 kit map pad ${pad} stored ${f[at + KIT + pad]}, wanted ${edited}`);
     check(f[at + KIT + 16 + pad] === pad, 'slot 1 kit map changed with slot 0');
-    check(f[at + 12 + 24 * edited] === 9, 'edited PRESSURE not stored');
+    check(f[at + 12 + TYPE * edited] === 9, 'edited PRESSURE not stored');
   }
   a.x.sim_export();
   const project1 = new Uint8Array(a.mem, a.x.sim_file(), 4264).slice();
@@ -353,20 +405,20 @@ if (want('store')) {
   const b = fart808(f);
   check(keyType(b, KEY) === edited, 'after power cycle the pad lost its type');
   check(b.knobs()[0].label === 'PRESSURE' && b.knobs()[0].value === '9', `after power cycle PRESSURE reads ${JSON.stringify(b.knobs()[0])}`);
-  // Six more saves: the sector fills (6 records) and the 7th compacts through staging.
+  // Six more saves: the sector fills (5 records) and the 6th compacts through staging.
   for (let i = 0; i < 6; i++) { b.turn(ENC.PRESETS, 1); b.tap(BTN.SAVE); b.idle(0.05); }
   f = b.flash(); recs = records(f);
-  check(recs.length === 1 && recs[0].slot === 0 && recs[0].seq === 7, `after 7 saves: ${JSON.stringify(recs)}`);
+  check(recs.length === 2 && recs[0].seq === 6 && recs[1].seq === 7, `after 7 saves: ${JSON.stringify(recs)}`);
   check(f.subarray(FLASH.STAGE, FLASH.STAGE + 4096).every(v => v === 255), 'staging sector not released after compaction');
   const c = fart808(f), want7 = (edited + 6) % TYPES.length;
   check(keyType(c, KEY) === want7, `after compaction and power cycle pad plays ${keyType(c, KEY)}, wanted ${want7}`);
   // Interrupted compaction: journal committed, sector already erased. Boot reads the
   // journal; the next storage write finishes the copy.
   {
-    const g = c.flash(); const rec = g.slice(FLASH.FART, FLASH.FART + RECORD);
+    const g = c.flash(); const rec = g.slice(FLASH.FART + RECORD, FLASH.FART + 2 * RECORD); // seq 7
     g.fill(255, FLASH.STAGE, FLASH.STAGE + 4096);
     g.set([0x46, 0x4d, 0x46, 0x4a], FLASH.STAGE); // JOURNAL_MAGIC 0x4a464d46, little endian
-    g.set(rec.subarray(676, 680), FLASH.STAGE + 4); g.fill(0, FLASH.STAGE + 8, FLASH.STAGE + 12); g.set(rec, FLASH.STAGE + 12);
+    g.set(rec.subarray(RECORD - 4, RECORD), FLASH.STAGE + 4); g.fill(0, FLASH.STAGE + 8, FLASH.STAGE + 12); g.set(rec, FLASH.STAGE + 12);
     g.fill(255, FLASH.FART, FLASH.FART + 4096);
     const d = fart808(g);
     check(keyType(d, KEY) === want7, 'committed journal not used after an interrupted compaction');
@@ -376,21 +428,24 @@ if (want('store')) {
       `journal not finished before the next record: ${JSON.stringify(r2)}`);
     check(keyType(fart808(h), KEY) === want7, 'record after journal recovery lost the kit map');
   }
-  // A save from the 16-type build (656-byte record) still loads, and the next
-  // SAVE appends the new layout after it.
-  {
-    const rec = f.slice(FLASH.FART, FLASH.FART + RECORD), g = f.slice(), old = new Uint8Array(656);
-    old.set(rec.subarray(0, 396)); old.set(rec.subarray(KIT, KIT + 256), 396);
-    old[6] = 656 & 255; old[7] = 656 >> 8;
-    let crc = ~0; for (const v of old.subarray(0, 652)) { crc ^= v; for (let k = 0; k < 8; k++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); }
-    new DataView(old.buffer).setUint32(652, ~crc >>> 0, true);
+  // Saves from before knob page 4 (24-byte types; 16 or 17 of them) still load,
+  // the new knobs start at their factory values, and the next SAVE appends the new layout.
+  for (const count of [16, 17]) {
+    const bytes = 272 + 24 * count, rec = f.slice(FLASH.FART + RECORD, FLASH.FART + 2 * RECORD), g = f.slice(), old = new Uint8Array(bytes);
+    old.set(rec.subarray(0, 12)); old[6] = bytes & 255; old[7] = bytes >> 8;
+    for (let t = 0; t < count; t++) { const q = 12 + TYPE * t; old.set(rec.subarray(q, q + 12), 12 + 24 * t); old.set(rec.subarray(q + 16, q + 28), 24 + 24 * t); }
+    old.set(rec.subarray(KIT, KIT + 256), 12 + 24 * count);
+    let crc = ~0; for (const v of old.subarray(0, bytes - 4)) { crc ^= v; for (let k = 0; k < 8; k++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); }
+    new DataView(old.buffer).setUint32(bytes - 4, ~crc >>> 0, true);
     g.fill(255, FLASH.FART, FLASH.FART + 4096); g.set(old, FLASH.FART);
     const m = fart808(g);
-    check(keyType(m, KEY) === want7, '16-type save: kit map not loaded');
+    check(keyType(m, KEY) === want7, `${count}-type save: kit map not loaded`);
     m.tap(BTN.SAVE); m.idle(0.05);
-    const h = m.flash(), at = FLASH.FART + RECORD;
-    check(u32(h, at) === 0x31464d46 && u32(h, at + 8) === 8 && h[at + 12 + 24 * edited] === 9, '16-type save: not carried into the new layout');
-    check(keyType(fart808(h), KEY) === want7, '16-type save: lost after re-saving');
+    const h = m.flash(), at = FLASH.FART + RECORD, q = at + 12 + TYPE * edited;
+    check(u32(h, at) === 0x31464d46 && u32(h, at + 8) === 8 && h[q] === 9, `${count}-type save: not carried into the new layout`);
+    check([...h.subarray(q + 12, q + 16)].join() === '0,0,0,64' && String.fromCharCode(...h.subarray(q + 17, q + 17 + TYPES[edited].name.length)) === TYPES[edited].name,
+      `${count}-type save: page 4 or name wrong after re-saving`);
+    check(keyType(fart808(h), KEY) === want7, `${count}-type save: lost after re-saving`);
   }
   // Legacy bank larger than the new limit: sector left alone, factory types used.
   {
@@ -421,7 +476,7 @@ if (want('store')) {
       `per-project kit maps not stored separately: ${r.length ? [g[r[0].at + KIT + pad], g[r[0].at + KIT + 32 + pad]] : 'no record'}`);
   }
   report.store = { pad, edited, saves: 7, ok: true };
-  console.log(`\n## Storage: pad ${pad} -> type ${edited + 1}, PRESSURE 9, survived power cycle; 7 saves compacted to slot 0; journal recovery; legacy bank guard`);
+  console.log(`\n## Storage: pad ${pad} -> type ${edited + 1}, PRESSURE 9, survived power cycle; 7 saves compacted; journal recovery; legacy bank guard`);
 }
 
 // ---------------------------------------------------------------- CPU (host proxy)

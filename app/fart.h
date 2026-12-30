@@ -18,18 +18,18 @@
 #include "fart_core.h"
 
 #ifdef FART_TRAIL
-enum { FART_TYPES = 17, FART_TRAIL_OFF = 16 }; /* the browser build's extra type */
+enum { FART_TYPES = 17 }; /* the browser build has one more */
 #else
 enum { FART_TYPES = 16 };
 #endif
 enum { FART_NAME = 11, FART_KIT_PADS = 16, FART_NO_TRACK = 0xff };
-/* 24 bytes: the unit the fart sector (GROOVE_FART_OFFSET) stores. */
+/* 24 bytes (28 with knob page 4): the unit the fart sector (GROOVE_FART_OFFSET) stores. */
 struct fart_type {
     uint8_t param[FART_PARAMS]; /* 0..127 */
     uint8_t place;
     char name[FART_NAME];
 };
-_Static_assert(sizeof(struct fart_type) == 24, "fart type layout");
+_Static_assert(sizeof(struct fart_type) == 12 + FART_PARAMS, "fart type layout");
 
 /* Control task. */
 void fart_app_init(void);                 /* before audio starts */

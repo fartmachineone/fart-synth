@@ -132,7 +132,11 @@ static const char *const place_names[FART_PLACES] = {
     "OPEN AIR", "JEANS", "UNDER COVERS", "HARD CHAIR", "BATHROOM", "STAIRWELL", "CHURCH PEW", "STADIUM PA"};
 static const char *const param_names[FART_PARAMS] = {
     "PRESSURE", "TENSION", "WET", "CHEEK", "VOLUME", "SPUTTER", "ROUGH", "STRAIN",
-    "SIZE", "BRIGHT", "PLACE MIX", "LEVEL"};
+    "SIZE", "BRIGHT", "PLACE MIX", "LEVEL",
+#ifdef FART_TRAIL
+    "HOLD", "CLIMB", "FADE", "ECHO",
+#endif
+};
 const char *fart_place_name(unsigned p) { return p < FART_PLACES ? place_names[p] : "?"; }
 const char *fart_param_name(unsigned p) { return p < FART_PARAMS ? param_names[p] : "?"; }
 
@@ -210,6 +214,20 @@ void fart_place_set(fart_t *f, unsigned place)
     if (place >= FART_PLACES) place = 0;
     struct place_recipe recipe, *r = &recipe;
     recipe_get(r, place);
+#ifdef FART_TRAIL
+    /* ECHO: x1/4..x4 on the reverb time and the slapback's repeats; 64 leaves
+     * the recipe alone. Places without a room gain one above 64. */
+    f->echo_v = (unsigned)(f->param[FART_ECHO] * 127.0f + 0.5f);
+    if (f->echo_v != 64U) {
+        float scale = exp2f_(((float)f->echo_v - 64.0f) / 32.0f);
+        if (r->rt60 > 0) r->rt60 *= scale;
+        else if (f->echo_v > 64U) {
+            float k = ((float)f->echo_v - 64.0f) / 63.0f;
+            r->rt60 = 0.4f + 2.6f * k; r->size = 0.5f; r->fdn_damp_hz = 6000.0f; r->fdn_gain = 0.6f * k;
+        }
+        if (r->echo_fb > 0) r->echo_fb = exp2f_(-1.7369656f / scale); /* log2(0.3), the one recipe with an echo */
+    }
+#endif
     fart_place_cfg_t *c = &f->pc;
     f->place = place;
     c->er_count = 0;
@@ -283,6 +301,13 @@ static void derive(fart_t *f)
     f->leak_gain = 0.02f;
     f->clip_drive = 1.0f + 1.5f * p[FART_PRESSURE];
     svf_set(&f->turb, 1100.0f, 0.8f, FART_RATE);
+#ifdef FART_TRAIL
+    f->trail = 3.0f * p[FART_CLIMB]; /* octaves */
+    f->trail_follow = clampf(4.0f * p[FART_CLIMB], 0.0f, 1.0f);
+    f->trail_hold = 0.9f * p[FART_HOLD]; /* share of the gas */
+    f->trail_fade = p[FART_FADE];
+    if (f->echo_v != (unsigned)(p[FART_ECHO] * 127.0f + 0.5f)) fart_place_set(f, f->place);
+#endif
     f->dirty = 0;
 }
 
@@ -298,7 +323,11 @@ void fart_init(fart_t *f, uint32_t seed)
     memset(f, 0, sizeof *f);
     f->seed = seed ? seed : 0x2545f491u;
     static const float def[FART_PARAMS] = {0.5f, 0.5f, 0.2f, 0.3f, 0.55f, 0.1f, 0.3f, 0.2f,
-                                           0.5f, 0.4f, 0.8f, 0.8f};
+                                           0.5f, 0.4f, 0.8f, 0.8f,
+#ifdef FART_TRAIL
+                                           0, 0, 0, 64.0f / 127.0f,
+#endif
+    };
     memcpy(f->param, def, sizeof def);
     f->th_open = 0.37f; f->th_close = 0.15f; f->amp = 1.0f; f->jitter = 1.0f;
     derive(f);
@@ -345,7 +374,7 @@ static void new_cycle_thresholds(fart_t *f)
 #ifdef FART_TRAIL
     /* Threshold follows the falling pressure: pulses shrink, and the charge
      * time no longer stretches, so the pitch is free to climb. */
-    if (f->trail > 0) th *= 0.3f + 0.7f * sqrtf_(f->gas > 0 ? f->gas : 0);
+    if (f->trail > 0) th *= 1.0f - f->trail_follow * (0.7f - 0.7f * sqrtf_(f->gas > 0 ? f->gas : 0));
 #endif
     f->th_open = th; f->th_close = th * 0.4f;
     f->jitter = 1.0f + f->rough_amt * noise(&f->seed);
@@ -447,10 +476,13 @@ static void voice_block(fart_t *f)
     float rate = f->key_hz * f->f_mult;
 #ifdef FART_TRAIL
     f->trail_gain = 1.0f;
-    if (f->trail > 0) {
-        float used = 1.0f - clampf(f->gas, 0.0f, 1.0f), bend = used * used;
+    if (f->trail > 0 || f->trail_fade > 0) {
+        /* x runs 0..1 over the gas left after HOLD. */
+        float x = clampf((1.0f - f->gas - f->trail_hold) / (1.0f - f->trail_hold), 0.0f, 1.0f), bend = x * x;
         rate *= exp2f_(f->trail * bend); /* slow at first, steepest at the end */
-        f->trail_gain = 1.0f - bend;
+        /* FADE: 0 none, half fades to nothing at the very end, full sooner. */
+        float fade = 2.0f * f->trail_fade;
+        f->trail_gain = fade <= 1.0f ? 1.0f - fade * bend : (1.0f - bend) * (1.0f - (fade - 1.0f) * x);
     }
 #endif
     float hz = clampf(rate, 12.0f, 900.0f);

@@ -22,8 +22,9 @@
 #include <stdint.h>
 
 #define FART_RATE 44100.0f
-/* Trail-off (pitch climbs and level fades as the gas runs out): browser
- * build only for now, the device image has no flash to spare. */
+/* Knob page 4: the note's tail (HOLD, CLIMB, FADE as the gas runs out) and
+ * the place's ECHO length. Browser build only for now, the device image has
+ * no flash to spare. */
 #ifdef FM1_OPEN_WEB
 #define FART_TRAIL 1
 #endif
@@ -32,6 +33,9 @@ enum fart_param {
     FART_PRESSURE, FART_TENSION, FART_WET, FART_CHEEK,      /* page 1 */
     FART_VOLUME, FART_SPUTTER, FART_ROUGH, FART_STRAIN,     /* page 2 */
     FART_SIZE, FART_BRIGHT, FART_PLACE_MIX, FART_LEVEL,     /* page 3 */
+#ifdef FART_TRAIL
+    FART_HOLD, FART_CLIMB, FART_FADE, FART_ECHO,            /* page 4 */
+#endif
     FART_PARAMS
 };
 enum fart_place {
@@ -78,7 +82,9 @@ typedef struct fart {
     unsigned pulse_count, tick;
     float leak, hiss_env;
 #ifdef FART_TRAIL
-    float trail, trail_gain; /* octaves climbed over the whole gas; 0 = off */
+    float trail, trail_follow, trail_hold, trail_fade; /* from CLIMB, HOLD, FADE */
+    float trail_gain;
+    unsigned echo_v; /* ECHO (0..127) the place settings were computed for */
 #endif
     float ap[4][128];
     unsigned note_cycles;

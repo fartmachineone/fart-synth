@@ -21,28 +21,33 @@ static FM1_AUDIO_CODE void barrier(void)
 
 /* Factory types; SAVE on the fart page stores edits (see Storage).
  * Parameters: PRESSURE TENSION WET CHEEK | VOLUME SPUTTER ROUGH STRAIN |
- * SIZE BRIGHT PLACE-MIX LEVEL, all 0..127. */
-static const struct fart_type factory[FART_TYPES] = {
-    {{ 64,  64,  25,  40,  70,  12,  38,  25,  63,  50, 100, 100}, FART_OPEN_AIR,     "CLASSIC"},
-    {{ 84, 118,   6,  10,  62,   4,  14,  10,  27, 105, 100,  92}, FART_BATHROOM,     "SQUEAKER"},
-    {{ 78,  12,  22,  70,  86,   6,  45,  30, 117,  30, 100, 104}, FART_OPEN_AIR,     "TUBA"},
-    {{ 70,  50, 118,  40,  62,  30,  60,  20,  67,  45, 100, 100}, FART_OPEN_AIR,     "WET ONE"},
-    {{ 52,  62,  20,  25,  84, 112,  40,  35,  63,  55, 100, 100}, FART_OPEN_AIR,     "PT-PT-PT"},
-    {{  6,  80,  10,  10,  80,   0,  30,  20,  63,  60, 100, 112}, FART_OPEN_AIR,     "SILENT"},
-    {{ 88,  44,  30, 124,  60,  14,  95,  20,  77,  60, 100,  96}, FART_OPEN_AIR,     "RASPBERRY"},
-    {{ 62,  56,  20,  40, 122,  20,  40,  85,  63,  50, 100,  96}, FART_OPEN_AIR,     "LONG HAUL"},
-    {{ 96,  72,  10,  30,  14,   0,  22,   0,  57,  60, 100, 100}, FART_OPEN_AIR,     "QUICKIE"},
-    {{ 74,  52,  25,  50,  72,  16,  45,  25,  72,  50, 120, 110}, FART_JEANS,        "JEANS"},
-    {{ 70,  40,  35,  50,  95,  10,  40,  40,  82,  40, 120, 118}, FART_UNDER_COVERS, "DUTCH OVEN"},
-    {{ 86,  48,  25, 110,  64,  12,  70,  20,  72,  55, 110, 100}, FART_HARD_CHAIR,   "CHAIR RIP"},
-    {{ 76, 104,  15,  20,  70,   8,  25,  20,  37,  90, 100,  92}, FART_BATHROOM,     "SHOWER"},
-    {{ 72,  58,  20,  40,  75,  20,  45,  25,  67,  55, 110,  96}, FART_STAIRWELL,    "STAIRWELL"},
-    {{ 58,  66,  15,  30,  90,  30,  35,  30,  63,  45, 115,  96}, FART_CHURCH_PEW,   "CHURCH PEW"},
-    {{ 90,  40,  30,  60,  80,  10,  55,  30,  87,  60, 110,  92}, FART_STADIUM_PA,   "STADIUM"},
+ * SIZE BRIGHT PLACE-MIX LEVEL | (browser) HOLD CLIMB FADE ECHO, 0..127. */
 #ifdef FART_TRAIL
-    /* Long; climbs in pitch and fades as the gas runs out (load_type).
+#define PAGE4 , 0, 0, 0, 64 /* HOLD CLIMB FADE ECHO: no tail, the place's own echo */
+#else
+#define PAGE4
+#endif
+static const struct fart_type factory[FART_TYPES] = {
+    {{ 64,  64,  25,  40,  70,  12,  38,  25,  63,  50, 100, 100 PAGE4}, FART_OPEN_AIR,     "CLASSIC"},
+    {{ 84, 118,   6,  10,  62,   4,  14,  10,  27, 105, 100,  92 PAGE4}, FART_BATHROOM,     "SQUEAKER"},
+    {{ 78,  12,  22,  70,  86,   6,  45,  30, 117,  30, 100, 104 PAGE4}, FART_OPEN_AIR,     "TUBA"},
+    {{ 70,  50, 118,  40,  62,  30,  60,  20,  67,  45, 100, 100 PAGE4}, FART_OPEN_AIR,     "WET ONE"},
+    {{ 52,  62,  20,  25,  84, 112,  40,  35,  63,  55, 100, 100 PAGE4}, FART_OPEN_AIR,     "PT-PT-PT"},
+    {{  6,  80,  10,  10,  80,   0,  30,  20,  63,  60, 100, 112 PAGE4}, FART_OPEN_AIR,     "SILENT"},
+    {{ 88,  44,  30, 124,  60,  14,  95,  20,  77,  60, 100,  96 PAGE4}, FART_OPEN_AIR,     "RASPBERRY"},
+    {{ 62,  56,  20,  40, 122,  20,  40,  85,  63,  50, 100,  96 PAGE4}, FART_OPEN_AIR,     "LONG HAUL"},
+    {{ 96,  72,  10,  30,  14,   0,  22,   0,  57,  60, 100, 100 PAGE4}, FART_OPEN_AIR,     "QUICKIE"},
+    {{ 74,  52,  25,  50,  72,  16,  45,  25,  72,  50, 120, 110 PAGE4}, FART_JEANS,        "JEANS"},
+    {{ 70,  40,  35,  50,  95,  10,  40,  40,  82,  40, 120, 118 PAGE4}, FART_UNDER_COVERS, "DUTCH OVEN"},
+    {{ 86,  48,  25, 110,  64,  12,  70,  20,  72,  55, 110, 100 PAGE4}, FART_HARD_CHAIR,   "CHAIR RIP"},
+    {{ 76, 104,  15,  20,  70,   8,  25,  20,  37,  90, 100,  92 PAGE4}, FART_BATHROOM,     "SHOWER"},
+    {{ 72,  58,  20,  40,  75,  20,  45,  25,  67,  55, 110,  96 PAGE4}, FART_STAIRWELL,    "STAIRWELL"},
+    {{ 58,  66,  15,  30,  90,  30,  35,  30,  63,  45, 115,  96 PAGE4}, FART_CHURCH_PEW,   "CHURCH PEW"},
+    {{ 90,  40,  30,  60,  80,  10,  55,  30,  87,  60, 110,  92 PAGE4}, FART_STADIUM_PA,   "STADIUM"},
+#ifdef FART_TRAIL
+    /* Long; climbs in pitch and fades as the gas runs out.
      * SPUTTER stays 0: it rolls per opening, so any more stutters here. */
-    {{ 64,  44,  12,   8, 122,   0,  16,  20,  55,  60, 100,  98}, FART_OPEN_AIR,     "TRAIL OFF"},
+    {{ 64,  44,  12,   8, 122,   0,  16,  20,  55,  60, 100,  98, 0, 68, 64, 64}, FART_OPEN_AIR, "TRAIL OFF"},
 #endif
 };
 
@@ -73,6 +78,8 @@ static float mute_gain;
 static uint32_t test_blocks, test_count, test_log[256][2];
 __attribute__((export_name("fart_test_events"))) const uint32_t *fart_test_events(void) { return &test_log[0][0]; }
 __attribute__((export_name("fart_test_count"))) uint32_t fart_test_count(void) { return test_count; }
+/* Valve openings so far: the true pulse count, whatever the waveform. */
+__attribute__((export_name("fart_test_cycles"))) uint32_t fart_test_cycles(void) { return voice.cycles; }
 __attribute__((export_name("fart_test_reset"))) void fart_test_reset(void) { test_count = 0; }
 #define TEST_LOG(note, velocity, type) do { if (test_count < 256) { \
     test_log[test_count][0] = test_blocks; \
@@ -182,11 +189,11 @@ const struct fart_type *fart_type_get(unsigned type) { return type < FART_TYPES 
 void fart_all_off(void) { push(&rings[0], (uint32_t)EV_ALL_OFF << 16); }
 
 /* ---- Storage. One 4 KiB sector at GROOVE_FART_OFFSET, carved off the top
- * of the sample bank below the DX7 library. Six 656-byte records (680 in
- * the browser build, which has one more type) are
+ * of the sample bank below the DX7 library. Six 656-byte records (five of
+ * 748 in the browser build, with one more type and knob page) are
  * appended in turn (version, sequence, CRC); the valid record with the
  * newest sequence wins, so a torn write falls back to the one before and
- * the sector is erased once per six saves. When it is full, the new record
+ * the sector is erased once per six (five) saves. When it is full, the new record
  * commits in the shared staging sector first (as the DX7 library does),
  * then the sector is erased and rewritten; recover_staging() finishes an
  * interrupted copy. Project files are not touched. */
@@ -203,8 +210,12 @@ struct store {
 };
 struct journal { uint32_t magic, crc, commit; };
 enum { STORE_SLOTS = FM1_FLASH_SECTOR_BYTES / sizeof(struct store) };
-_Static_assert(sizeof(struct store) == 272 + 24 * FART_TYPES, "fart store record layout");
+_Static_assert(sizeof(struct store) == 272 + sizeof(struct fart_type) * FART_TYPES, "fart store record layout");
+#ifdef FART_TRAIL
+_Static_assert(STORE_SLOTS == 5, "five records per sector");
+#else
 _Static_assert(STORE_SLOTS == 6, "six records per sector");
+#endif
 _Static_assert(sizeof(struct journal) + sizeof(struct store) <= FM1_FLASH_SECTOR_BYTES, "journal fits staging");
 _Static_assert(GROOVE_FART_OFFSET % FM1_FLASH_SECTOR_BYTES == 0 &&
                GROOVE_FART_OFFSET + FM1_FLASH_SECTOR_BYTES == GROOVE_LIBRARY_OFFSET, "fart sector placement");
@@ -267,24 +278,32 @@ static void store_apply(void)
     store_sequence = record.sequence;
 }
 #ifdef FART_TRAIL
-/* Browser saves made with 16 types: 656-byte records on their own stride.
- * Only read when no current record exists; the next SAVE writes the new
- * layout. The extra type keeps its factory settings. */
-static int store_load_16(void)
+/* Browser saves from before knob page 4: 24-byte types, 16 or 17 of them,
+ * each layout on its own stride. Only read when no current record exists;
+ * the next SAVE writes the new layout. What they lack stays factory. */
+static int store_load_old(void)
 {
-    enum { TYPES = 16 * sizeof(struct fart_type), HEAD = offsetof(struct store, types), BYTES = HEAD + TYPES + sizeof record.kit + 4 };
-    static uint8_t old[BYTES];
+    enum { HEAD = offsetof(struct store, types), OLD_TYPE = 24, OLD_PARAMS = 12, MAX = HEAD + 17 * OLD_TYPE + sizeof record.kit + 4 };
+    static uint8_t old[MAX];
     int found = 0; uint32_t sequence = 0;
-    for (unsigned i = 0; i < FM1_FLASH_SECTOR_BYTES / BYTES; ++i) {
-        struct store head; uint32_t crc;
-        if (fm1_flash_read(GROOVE_FART_OFFSET + i * (uint32_t)BYTES, old, BYTES)) return 0;
-        memcpy(&head, old, HEAD); memcpy(&crc, old + BYTES - 4, 4);
-        if (head.magic != STORE_MAGIC || head.version != STORE_VERSION || head.bytes != BYTES ||
-            crc != ~groove_crc32(~0U, old, BYTES - 4) || (found && !newer(head.sequence, sequence))) continue;
-        found = 1; sequence = record.sequence = head.sequence;
-        memcpy(record.types, factory, sizeof record.types);
-        memcpy(record.types, old + HEAD, TYPES);
-        memcpy(record.kit, old + HEAD + TYPES, sizeof record.kit);
+    for (unsigned count = 16; count <= 17; ++count) {
+        uint32_t bytes = MAX - (17 - count) * OLD_TYPE;
+        for (unsigned i = 0; i < FM1_FLASH_SECTOR_BYTES / bytes; ++i) {
+            struct store head; uint32_t crc;
+            if (fm1_flash_read(GROOVE_FART_OFFSET + i * bytes, old, bytes)) return 0;
+            memcpy(&head, old, HEAD); memcpy(&crc, old + bytes - 4, 4);
+            if (head.magic != STORE_MAGIC || head.version != STORE_VERSION || head.bytes != bytes ||
+                crc != ~groove_crc32(~0U, old, bytes - 4) || (found && !newer(head.sequence, sequence))) continue;
+            found = 1; sequence = record.sequence = head.sequence;
+            memcpy(record.types, factory, sizeof record.types);
+            for (unsigned t = 0; t < count; ++t) {
+                const uint8_t *from = old + HEAD + t * OLD_TYPE;
+                memcpy(record.types[t].param, from, OLD_PARAMS);
+                record.types[t].place = from[OLD_PARAMS];
+                memcpy(record.types[t].name, from + OLD_PARAMS + 1, FART_NAME);
+            }
+            memcpy(record.kit, old + HEAD + count * OLD_TYPE, sizeof record.kit);
+        }
     }
     return found;
 }
@@ -298,7 +317,7 @@ static void store_load(void)
      * only reads it, the next storage write finishes the copy. */
     if (journal_read() == 1 || store_scan(&empty) >= 0) store_apply();
 #ifdef FART_TRAIL
-    else if (store_load_16()) store_apply();
+    else if (store_load_old()) store_apply();
 #endif
     kit_slot = 0xffU; /* fart_poll reloads the current slot's map */
     ++edit_revision;
@@ -379,9 +398,6 @@ static FM1_AUDIO_CODE void load_type(unsigned type)
     const struct fart_type *t = &types[type % FART_TYPES];
     for (unsigned k = 0; k < FART_PARAMS; ++k) fart_set(&voice, k, (float)t->param[k] * (1.0f / 127.0f));
     if (t->place != voice.place) fart_place_set(&voice, t->place);
-#ifdef FART_TRAIL
-    voice.trail = type == FART_TRAIL_OFF ? 1.6f : 0.0f;
-#endif
     sounding_type = type;
 }
 static FM1_AUDIO_CODE void handle(uint32_t event, unsigned track)
