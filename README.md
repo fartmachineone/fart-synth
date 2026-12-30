@@ -4,7 +4,7 @@ A custom firmware for the M-VAVE FM-1 that plays realistic farts: pressure, tens
 
 Built on M-VAVE's FM1 Open (GPLv3 with the FM1 SDK linking exception). Work starts in the browser simulator, then moves to device firmware.
 
-**Try it in your browser:** https://fartmachineone.github.io/fart-synth/ (desktop Chrome or Edge). In the simulator, Shift-click SEQ to hold it, click EDIT to open the actions menu, turn SELECT to **FART TRACK ON**, press SAVE, then EDIT opens the fart page: PRESETS picks the type, ALGORITHM the place, SELECT the knob page, K1-K4 the knobs.
+**Try it in your browser:** https://fartmachineone.github.io/fart-synth/ (desktop Chrome or Edge). It opens on the fart page, ready to play: click the keys, or type Z, S, X, D… on your keyboard. PRESETS picks the type, ALGORITHM the place, SELECT the knob page, K1-K4 the knobs. Turn a knob with the mouse wheel, by dragging, or by clicking (Shift-click turns it back).
 
 Nothing here has run on real hardware yet. Device builds are described in `docs/DEVICE-BUILD.md`; back up your FM-1 before flashing anything.
 

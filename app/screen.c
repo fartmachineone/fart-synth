@@ -2635,6 +2635,22 @@ void groove_screen_control(void)
         boot_active = 0;
         input_changed = 1;
     }
+#if defined(FM1_OPEN_WEB) && !defined(FART_NO_WEB_AUTOSTART)
+    /* Browser page: come up with the fart voice on the first melodic
+     * track and its page open, ready to play from the keys. Once only,
+     * after the logo, and only if nothing has claimed the fart voice yet. */
+    {
+        static unsigned web_fart_started;
+        if (!boot_active && !web_fart_started) {
+            web_fart_started = 1;
+            unsigned t = track;
+            if (groove_pad_count(t)) for (t = 0; t < GROOVE_TRACKS && groove_pad_count(t); ++t) {}
+            if (fart_track() == FART_NO_TRACK && t < GROOVE_TRACKS && !fart_track_set(t)) {
+                track = t; page = FART; cache->shown_page = ~0U; input_changed = 1;
+            }
+        }
+    }
+#endif
     struct fm1_ble_status ble = {0};
     fm1_ble_get_status(&ble);
     unsigned stage = ble.state | (ble.pending << 8);
