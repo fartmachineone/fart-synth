@@ -23,7 +23,7 @@
 
 #define FART_RATE 44100.0f
 /* Knob page 4: the note's tail (HOLD, CLIMB, FADE as the gas runs out) and
- * the place's ECHO length. Browser build only for now, the device image has
+ * the place's ECHO length; also the TOILET BOWL place. Browser build only for now, the device image has
  * no flash to spare. */
 #ifdef FM1_OPEN_WEB
 #define FART_TRAIL 1
@@ -41,6 +41,9 @@ enum fart_param {
 enum fart_place {
     FART_OPEN_AIR, FART_JEANS, FART_UNDER_COVERS, FART_HARD_CHAIR,
     FART_BATHROOM, FART_STAIRWELL, FART_CHURCH_PEW, FART_STADIUM_PA,
+#ifdef FART_TRAIL
+    FART_TOILET_BOWL,
+#endif
     FART_PLACES
 };
 

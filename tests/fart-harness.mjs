@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Sim, loadModule, ROOT, SR, BLOCK, BTN, ENC, PAGE, FLASH } from './lib/sim.mjs';
-import { stats, specDistance, mono, pulseRate, spectrum, centroid, envelope, envelopePeak } from './lib/analyze.mjs';
+import { stats, specDistance, mono, pulseRate, spectrum, centroid, envelope, envelopePeak, bands } from './lib/analyze.mjs';
 import { writeWav } from './lib/wav.mjs';
 
 const OUT = path.join(ROOT, 'renders');
@@ -21,7 +21,7 @@ const pad = (s, n) => String(s).padEnd(n);
 // Factory names and places straight from the C tables, so this stays in sync.
 const src = fs.readFileSync(path.join(ROOT, 'app/fart.c'), 'utf8');
 const TYPES = [...src.matchAll(/\}, (FART_[A-Z_]+),\s+"([^"]+)"\}/g)].map(m => ({ place: m[1], name: m[2] }));
-const PLACES = ['OPEN AIR', 'JEANS', 'UNDER COVERS', 'HARD CHAIR', 'BATHROOM', 'STAIRWELL', 'CHURCH PEW', 'STADIUM PA'];
+const PLACES = ['OPEN AIR', 'JEANS', 'UNDER COVERS', 'HARD CHAIR', 'BATHROOM', 'STAIRWELL', 'CHURCH PEW', 'STADIUM PA', 'TOILET BOWL'];
 const PARAMS = ['PRESSURE', 'TENSION', 'WET', 'CHEEK', 'VOLUME', 'SPUTTER', 'ROUGH', 'STRAIN', 'SIZE', 'BRIGHT', 'PLACE MIX', 'LEVEL', 'HOLD', 'CLIMB', 'FADE', 'ECHO'];
 if (TYPES.length !== 17) throw Error(`parsed ${TYPES.length} factory types from app/fart.c`);
 
@@ -118,7 +118,7 @@ if (want('tails')) {
   for (let t = 0; t < TYPES.length; t++) {
     if (TYPES[t].name === 'SILENT') continue; // never opens: no pulse to climb
     const run = (hold, climb, fade) => {
-      const sim = fartSim(); sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, (8 - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' '))) % 8);
+      const sim = fartSim(); sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, (PLACES.length - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' '))) % PLACES.length);
       setParam(sim, 5, 0); // no sputter: its gaps hide the pitch
       setParam(sim, 12, hold); setParam(sim, 13, climb); setParam(sim, 14, fade);
       // Valve openings per block: the true pulse rate, and the longest stall.
@@ -147,7 +147,7 @@ if (want('tails')) {
 // ECHO at 0 / 64 / 127 in every place: longer each time where there is a room.
 if (want('echo')) {
   const rows = [];
-  for (let p = 0; p < 8; p++) {
+  for (let p = 0; p < PLACES.length; p++) {
     const run = v => { const sim = fartSim(); sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, p); setParam(sim, 15, v); const r = play(sim, 7, 0.15, 12), s = stats(r); sane(`echo ${PLACES[p]} ${v}`, s);
       // The tail must die away and the voice go idle.
       const e = envelope(mono(r)); check(e[e.length - 2] < e[60] + 1e-6, `echo ${PLACES[p]} ${v}: does not decay`); return s; };
@@ -163,7 +163,7 @@ if (want('echo')) {
 // ---------------------------------------------------------------- places
 if (want('places')) {
   const rows = [];
-  for (let p = 0; p < 8; p++) {
+  for (let p = 0; p < PLACES.length; p++) {
     const sim = fartSim();
     sim.turn(ENC.PRESETS, 8); // QUICKIE: short and percussive, so the room shows
     sim.turn(ENC.ALGO, p);
@@ -176,18 +176,32 @@ if (want('places')) {
     rows.push({ n: p + 1, place: PLACES[p], ...row(s), hf: Math.round(centroid(early, 2000, 16000)), corr: +(lr / Math.sqrt(ll * rr || 1)).toFixed(2), spec: s.spec });
   }
   // Every pair of places must differ: by tail length or by spectrum.
-  for (let a = 0; a < 8; a++) for (let b = a + 1; b < 8; b++) {
+  for (let a = 0; a < PLACES.length; a++) for (let b = a + 1; b < PLACES.length; b++) {
     const dt = Math.abs(rows[a].tail - rows[b].tail), ds = specDistance(rows[a].spec, rows[b].spec);
     check(dt > 0.1 || ds > 2, `places ${PLACES[a]} and ${PLACES[b]} barely differ (tail ${f1(dt)} s, spectrum ${f1(ds)} dB)`);
   }
   const rt = n => rows.find(r => r.place === n).rt60;
   check(rt('CHURCH PEW') > rt('BATHROOM') && rt('BATHROOM') > rt('OPEN AIR'), 'RT order church > bathroom > open air broken');
   // Design RT60s: bathroom 0.7, stairwell 4, church 5.5, stadium 2.5 s; accept within a factor of 2.
-  for (const [n, want] of [['BATHROOM', 0.7], ['STAIRWELL', 4], ['CHURCH PEW', 5.5], ['STADIUM PA', 2.5]])
+  for (const [n, want] of [['BATHROOM', 0.7], ['STAIRWELL', 4], ['CHURCH PEW', 5.5], ['STADIUM PA', 2.5], ['TOILET BOWL', 0.5]])
     check(rt(n) > want / 2 && rt(n) < want * 2, `${n}: RT60 estimate ${f1(rt(n))} s, designed ${want} s`);
+  // Every type in the toilet bowl: no clipping, level near open air, and the cavity booms.
+  const bowl = PLACES.indexOf('TOILET BOWL'), low = [];
+  for (let t = 0; t < TYPES.length; t++) {
+    const run = p => { const sim = fartSim(); sim.turn(ENC.PRESETS, t);
+      const from = PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' ')); sim.turn(ENC.ALGO, p - from);
+      const r = play(sim, 7, 1, 2.5), s = stats(r); sane(`${TYPES[t].name} in ${PLACES[p]}`, s); return { r, s }; };
+    const a = run(0), b = run(bowl), d = b.s.rmsDb - a.s.rmsDb;
+    if (TYPES[t].name === 'CLASSIC' || TYPES[t].name === 'WET ONE') writeWav(path.join(OUT, `bowl-${slug(TYPES[t].name)}.wav`), b.r.left, b.r.right);
+    check(b.s.peakDb < -1, `${TYPES[t].name} in the bowl peaks at ${f1(b.s.peakDb)} dB`);
+    low.push(`${TYPES[t].name} ${f1(d)}/${f1(b.s.peakDb)}`);
+  }
+  console.log('\ntoilet bowl, each type: RMS against open air / peak, dB\n' + low.join(', '));
+  const oct = n => { const s = bands(rows.find(r => r.place === n).spec); return s.map(v => 10 * Math.log10(v / s.reduce((p, q) => p + q, 0) + 1e-9)); };
+  console.log('octaves 63..8k, dB of total: open air ' + oct('OPEN AIR').map(f1).join(' ') + ' | bathroom ' + oct('BATHROOM').map(f1).join(' ') + ' | bowl ' + oct('TOILET BOWL').map(f1).join(' '));
   rows.forEach(r => delete r.spec);
   report.places = rows;
-  table('8 places (QUICKIE, 0.15 s key)', rows, [['n', 3], ['place', 13], ['duration', 9], ['tail', 6], ['rt60', 6], ['rmsDb', 7], ['peakDb', 7],
+  table(`${PLACES.length} places (QUICKIE, 0.15 s key)`, rows, [['n', 3], ['place', 13], ['duration', 9], ['tail', 6], ['rt60', 6], ['rmsDb', 7], ['peakDb', 7],
     ['centroid', 9], ['hf', 6], ['band', 6], ['corr', 6], ['nan', 4], ['clip', 4]]);
 }
 

@@ -129,7 +129,11 @@ static inline float from_line(int16_t v) { return (float)v * (1.0f / LINE_SCALE)
 
 /* ---- places ---- */
 static const char *const place_names[FART_PLACES] = {
-    "OPEN AIR", "JEANS", "UNDER COVERS", "HARD CHAIR", "BATHROOM", "STAIRWELL", "CHURCH PEW", "STADIUM PA"};
+    "OPEN AIR", "JEANS", "UNDER COVERS", "HARD CHAIR", "BATHROOM", "STAIRWELL", "CHURCH PEW", "STADIUM PA",
+#ifdef FART_TRAIL
+    "TOILET BOWL",
+#endif
+};
 static const char *const param_names[FART_PARAMS] = {
     "PRESSURE", "TENSION", "WET", "CHEEK", "VOLUME", "SPUTTER", "ROUGH", "STRAIN",
     "SIZE", "BRIGHT", "PLACE MIX", "LEVEL",
@@ -201,6 +205,14 @@ static const int16_t recipes[FART_PLACES][RECIPE_FIELDS] = {
     RECIPE(60, 150, 2.0f, 8000, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 2.5f, 0.7f,
      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
      2.8f, 0.95f, 5000, 0.45f, 450.0f, 0.3f, 0.32f, 1),
+#ifdef FART_TRAIL
+    /* Toilet bowl: sealed ceramic cavity booming at 230 Hz, two bowl modes,
+     * wall-to-wall reflections under 5 ms (the 1.7 ms comb is the hollow
+     * ring across the bowl), a small tiled room behind. */
+    RECIPE(0, 0, 1, 8000, 0, 1, 230, 5, 1.0f, 560, 1150, 7, 9, 0.5f, 0.3f, 0, 0.95f,
+     0.8f, 1.9f, 3.1f, 4.7f, 0.5f, 0.4f, 0.3f, 0.22f, 1.7f, 0.5f, 3500, 0.4f,
+     0.6f, 0.25f, 7000, 0.35f, 0, 0, 0, 0.9f),
+#endif
 };
 static void recipe_get(struct place_recipe *r, unsigned place)
 {
