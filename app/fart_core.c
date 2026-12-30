@@ -291,28 +291,38 @@ void fart_place_set(fart_t *f, unsigned place)
 
 #ifdef FART_TRAIL
 /* ---- water ---- */
-static void bubble_start(fart_water_t *w, float hz, float seconds, float amp)
+static void bubble_start(fart_water_t *w, float hz, float seconds, float amp, float wait)
 {
     fart_bubble_t *b = &w->bubble[w->slot++ % FART_BUBBLES];
     b->phase = 0; b->inc = hz / FART_RATE; b->env = 1.0f; b->attack = 0; b->amp = amp;
+    b->wait = (unsigned)(wait * FART_RATE);
     b->decay = expf_(-1.0f / (seconds * FART_RATE));
-    b->grow = 1.3f * b->inc / (seconds * FART_RATE); /* climbs towards x2.3 */
+    b->grow = 0.16f * b->inc / (seconds * FART_RATE); /* climbs about 16% in all */
 }
 /* One thing hits the water: always a plop, bigger ones often splash too. */
 static __attribute__((noinline)) void water_hit(fart_water_t *w, float wet)
 {
-    float size = clampf(0.15f + 0.35f * wet + 0.5f * rand01(&w->seed), 0.0f, 1.0f);
-    bubble_start(w, 270.0f * exp2f_(1.4f * (1.0f - size) + 0.2f * noise(&w->seed)), 0.03f + 0.045f * size, 0.22f + 0.22f * size);
+    float size = clampf(0.1f + 0.3f * wet + 0.6f * rand01(&w->seed), 0.0f, 1.0f);
+    float hz = 185.0f * exp2f_(1.2f * (1.0f - size) + 0.15f * noise(&w->seed));
+    float close = 0.012f + 0.02f * size + 0.013f * rand01(&w->seed), amp = 0.28f + 0.27f * size;
+    bubble_start(w, hz, 0.017f + 0.014f * size, amp, close);
+    /* One to three smaller bubbles straggle up behind it. */
+    for (unsigned n = 1U + (unsigned)(3.0f * rand01(&w->seed)); n; --n) {
+        close += 0.018f + 0.06f * rand01(&w->seed); amp *= 0.25f + 0.35f * rand01(&w->seed);
+        bubble_start(w, hz * (1.15f + 1.3f * rand01(&w->seed)), 0.01f + 0.012f * rand01(&w->seed), amp, close);
+    }
     ++w->plops;
-    unsigned splash = rand01(&w->seed) < 0.15f + 0.6f * wet * size;
-    svf_set(&w->tone, 1500.0f + 1500.0f * rand01(&w->seed), 0.9f, FART_RATE);
-    w->splash = splash ? 0.2f + 0.28f * size : 0.06f; /* a small tick when it only plops */
+    unsigned splash = rand01(&w->seed) < 0.1f + 0.6f * wet * size;
+    svf_set(&w->tone, splash ? 1800.0f + 1200.0f * rand01(&w->seed) : 4500.0f, splash ? 0.6f : 0.5f, FART_RATE);
+    w->splash = splash ? 0.16f + 0.2f * size : 0.12f + 0.06f * size;
     w->splash_env = 0;
-    w->splash_decay = expf_(-1.0f / (FART_RATE * (splash ? 0.04f + 0.07f * size : 0.006f)));
+    w->splash_decay = expf_(-1.0f / (FART_RATE * (splash ? 0.035f + 0.045f * size : 0.0035f)));
+    w->spray = splash ? 0.09f : 0.035f + 0.03f * size;
+    w->drops = 2U + (unsigned)(3.0f * rand01(&w->seed));
+    w->drop_wait = (unsigned)((0.04f + 0.05f * rand01(&w->seed)) * FART_RATE);
     if (splash) {
         ++w->splashes;
-        w->drops = 2U + (unsigned)(6.0f * size * rand01(&w->seed));
-        w->drop_wait = (unsigned)((0.05f + 0.06f * rand01(&w->seed)) * FART_RATE);
+        w->drops = 5U + (unsigned)(10.0f * size * rand01(&w->seed));
     }
 }
 /* WET sets how often things land and how much they splash; 0 is a dry bowl. */
@@ -322,17 +332,19 @@ static float water_sample(fart_t *f)
     float wet = f->wet_amt, y = 0;
     if (wet > 0 && f->active && w->next && !--w->next) {
         water_hit(w, wet);
-        w->next = 1U + (unsigned)((0.3f + 1.4f * rand01(&w->seed)) * FART_RATE / (0.5f + 2.0f * wet));
+        w->next = 1U + (unsigned)((0.3f + 1.4f * rand01(&w->seed)) * FART_RATE / (0.35f + 1.3f * wet));
     }
     if (w->last && !--w->last && wet > 0) water_hit(w, wet); /* the parting plop */
     if (w->drops && !--w->drop_wait) {
         --w->drops;
-        bubble_start(w, 900.0f * exp2f_(1.5f * rand01(&w->seed)), 0.008f + 0.012f * rand01(&w->seed), 0.05f + 0.1f * rand01(&w->seed));
-        w->drop_wait = 1U + (unsigned)((0.015f + 0.07f * rand01(&w->seed)) * FART_RATE);
+        float r = rand01(&w->seed); /* mostly faint, now and then a clear one */
+        bubble_start(w, 1000.0f * exp2f_(1.8f * rand01(&w->seed)), 0.003f + 0.005f * rand01(&w->seed), 0.02f + 0.09f * r * r * r, 0);
+        w->drop_wait = 1U + (unsigned)((0.004f + 0.07f * r * rand01(&w->seed)) * FART_RATE);
     }
     for (unsigned k = 0; k < FART_BUBBLES; ++k) {
         fart_bubble_t *b = &w->bubble[k];
         if (b->env < 1e-4f) { b->env = 0; continue; }
+        if (b->wait) { --b->wait; continue; }
         b->phase += b->inc; if (b->phase >= 1.0f) b->phase -= 1.0f;
         b->inc += b->grow; b->grow *= b->decay;
         b->attack += 0.015f * (1.0f - b->attack);
@@ -342,22 +354,25 @@ static float water_sample(fart_t *f)
         b->env *= b->decay;
     }
     if (w->splash > 1e-4f) {
-        w->splash_env += 0.006f * (1.0f - w->splash_env);
-        y += svf_bp(&w->tone, noise(&w->seed)) * w->splash * w->splash_env;
+        w->splash_env += 0.03f * (1.0f - w->splash_env);
         w->splash *= w->splash_decay;
     } else w->splash = 0;
+    if (w->spray > 1e-4f) {
+        y += svf_bp(&w->tone, noise(&w->seed)) * (w->splash + w->spray) * w->splash_env;
+        w->spray *= 0.99965f; /* about 65 ms */
+    } else w->spray = 0;
     return y;
 }
 static unsigned water_busy(const fart_water_t *w)
 {
-    unsigned busy = w->last || w->drops || w->splash > 0;
+    unsigned busy = w->last || w->drops || w->splash > 0 || w->spray > 0;
     for (unsigned k = 0; k < FART_BUBBLES; ++k) busy |= w->bubble[k].env > 0;
     return busy;
 }
 static void water_clear(fart_water_t *w)
 {
     memset(w->bubble, 0, sizeof w->bubble);
-    w->splash = 0; w->next = w->last = w->drops = 0;
+    w->splash = w->spray = 0; w->next = w->last = w->drops = 0;
 }
 #endif
 

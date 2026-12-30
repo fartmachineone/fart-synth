@@ -53,14 +53,16 @@ typedef struct { float lp, bp, g, r, h; } fart_svf_t;
 typedef struct { float z1, z2, b0, a1, a2; } fart_lp2_t;
 
 #ifdef FART_TRAIL
-/* Water in the toilet bowl. A plop is a bubble: a sine that climbs as it
- * dies. A splash is a noise burst plus a few droplets (small bubbles).
+/* Water in the toilet bowl, matched to recordings of real plops: a click of
+ * impact, 12..45 ms while the crater closes, then a low bubble (a dying sine
+ * whose pitch barely climbs) and smaller ones after it. A splash adds a
+ * noise burst and a scatter of droplets.
  * Its own random seed, so the voice is the same with and without it. */
-enum { FART_BUBBLES = 6 };
-typedef struct { float phase, inc, grow, env, decay, amp, attack; } fart_bubble_t;
+enum { FART_BUBBLES = 10 };
+typedef struct { float phase, inc, grow, env, decay, amp, attack; unsigned wait; } fart_bubble_t;
 typedef struct {
     fart_bubble_t bubble[FART_BUBBLES];
-    float splash, splash_env, splash_decay;
+    float splash, splash_env, splash_decay, spray; /* spray: the faint airy tail */
     fart_svf_t tone;
     unsigned next, last, drops, drop_wait, slot; /* waits in samples; 0 = none */
     unsigned plops, splashes;                    /* counted for the harness */
