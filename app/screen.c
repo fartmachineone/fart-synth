@@ -2044,7 +2044,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
         octave = clamp(octave + !!(pressed & BUTTON(OCT_UP)) - !!(pressed & BUTTON(OCT_DOWN)), -2, 2);
     if ((pressed & BUTTON(SAVE)) && page == FART) {
         int r = fart_save();
-        notice = !r ? "FART TYPES SAVED" : r == FART_SAVE_BLOCKED ? "SAMPLE BANK TOO BIG: BACK UP + REDUCE"
+        notice = !r ? "SAVED" : r == FART_SAVE_BLOCKED ? "REDUCE SAMPLE BANK"
                                                                  : "SAVE FAILED";
         notice_until = now + 2500U; cache->middle_cache = ~0U;
         goto controls_done;
@@ -2164,7 +2164,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
             } else if (action == 18) { page = BLE; ble_view = ble_forget = ble_action = 0; ble_result = 0; }
             else if (action == 19) {
                 r = fart_track_set(fart_track() == track ? FART_NO_TRACK : track);
-                if (!r) { notice = fart_track() == track ? "FART TRACK ON" : "FART TRACK OFF"; notice_until = now + 2000U; cache->middle_cache = ~0U; goto controls_done; }
+                if (!r) { notice = fart_track() == track ? "FART ON" : "FART OFF"; notice_until = now + 2000U; cache->middle_cache = ~0U; goto controls_done; }
             } else {
                 if (!post(0xff, 0, 0, 1)) return 0;
                 memset(key_note, 0xff, sizeof key_note); project_keys = 0; writing = 0; page = OVERVIEW;

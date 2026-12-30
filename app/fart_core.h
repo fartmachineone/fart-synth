@@ -72,6 +72,7 @@ typedef struct fart {
     float charge_k, drain_k, flap_w2, flap_d, flap_d_shut, gas_k, flap_hz, open_len;
     unsigned pulse_count, tick;
     float leak, hiss_env;
+    float ap[4][128];
     unsigned note_cycles;
     /* noise and filters */
     uint32_t seed;

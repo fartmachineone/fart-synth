@@ -228,7 +228,7 @@ carve M-VAVE made for the library (`app/instrument.h`).
   library does. Then the sector is erased and rewritten. `recover_staging()`
   in project.c and the next fart save finish an interrupted copy, and boot
   only reads.
-- **SAVE on the fart page** writes it ("FART TYPES SAVED"; "SAVE FAILED" on
+- **SAVE on the fart page** writes it ("SAVED"; "SAVE FAILED" on
   a flash error). Elsewhere, SAVE still opens the project page. Unsaved
   edits are lost at power-off, the same as stock project edits.
 - **Kit maps follow the project slot,** not the project file. Saving a
@@ -242,7 +242,7 @@ carve M-VAVE made for the library (`app/instrument.h`).
   caps at 442,368.
 - **Legacy banks** larger than that (written by stock V14) stay readable,
   as the README promises. The fart sector is then left alone, factory types
-  are used, and SAVE says "SAMPLE BANK TOO BIG: BACK UP + REDUCE". The DX7
+  are used, and SAVE says "REDUCE SAMPLE BANK". The DX7
   library keeps its V14 boundary, so such a bank does not block it.
 - **Simulator:** it keeps its whole flash image in localStorage, so the
   sector persists with no new code. `node tests/fart-harness.mjs store`

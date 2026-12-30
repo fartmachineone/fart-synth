@@ -183,10 +183,10 @@ static const int16_t recipes[FART_PLACES][RECIPE_FIELDS] = {
     /* Bathroom: tile, early taps 3/5/7/11 ms, mode at 115 Hz, RT 0.7 s, bright. */
     RECIPE(0, 0, 1, 14000, 0, 1, 115, 6, 0.4f, 0, 0, 1, 1, 0, 0, 0, 0.9f,
      3.0f, 5.0f, 7.0f, 11.0f, 0.5f, 0.42f, 0.36f, 0.3f, 0, 0, 0, 0,
-     0.9f, 0.22f, 9000, 0.7f, 0, 0, 0, 1),
-    /* Stairwell: flutter comb 11 ms fb 0.6 LP 5 kHz, RT 4 s. */
+     0.9f, 0.33f, 9000, 0.7f, 0, 0, 0, 1),
+    /* Stairwell: light flutter comb 11 ms fb 0.3 LP 5 kHz, RT 4 s. */
     RECIPE(0, 0, 1, 12000, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0.8f,
-     12.0f, 20.0f, 0, 0, 0.4f, 0.3f, 0, 0, 11.0f, 0.6f, 5000, 0.4f,
+     12.0f, 20.0f, 0, 0, 0.4f, 0.3f, 0, 0, 11.0f, 0.3f, 5000, 0.25f,
      5.0f, 0.85f, 6500, 0.6f, 0, 0, 0, 0.9f),
     /* Church pew: wooden bench modes, RT 5.5 s, moderate damping. */
     RECIPE(0, 0, 1, 10000, 0, 1, 0, 1, 0, 140, 240, 10, 8, 0.45f, 0.3f, 0, 0.8f,
@@ -502,6 +502,17 @@ int fart_render(fart_t *f, float *out, unsigned frames)
             if (++f->phase4 == 4) {
                 f->phase4 = 0;
                 float in = f->fdn_acc * 0.25f * 0.35f, o[4];
+                /* Input diffusion: four short allpasses smear each pulse
+                 * into a dense wash before the loop, so the tail doesn't ring. */
+                {
+                    static const uint8_t apd[4] = {37, 53, 79, 113};
+                    for (unsigned k = 0; k < 4; ++k) {
+                        float t = f->ap[k][(f->fdn_pos - apd[k]) & 127U];
+                        float w = in + 0.6f * t;
+                        f->ap[k][f->fdn_pos & 127U] = w;
+                        in = t - 0.6f * w;
+                    }
+                }
                 f->fdn_acc = 0;
                 for (unsigned k = 0; k < 4; ++k) {
                     float t = rd(f->fdn[k], FART_FDN_LEN - 1, f->fdn_pos, c->fdn_delay[k]);

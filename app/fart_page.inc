@@ -39,7 +39,7 @@ static __attribute__((noinline)) void fart_page_draw(void)
         text(32, 118, groove_pad_label(track, fart_pad), 1, TEXT, BACK);
     }
     /* One help line: flash is tight (docs/DEVICE-BUILD.md). */
-    text(8, 168, "PRESETS TYPE ALGO PLACE SAVE STORE", 1, DIM, BACK);
+    text(8, 168, "PRESETS TYPE ALGO PLACE", 1, DIM, BACK);
     for (unsigned i = 0; i < 4; ++i) {
         unsigned p = fart_knob_page * 4U + i;
         char value[12];
