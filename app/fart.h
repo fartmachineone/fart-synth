@@ -23,7 +23,7 @@ enum { FART_TYPES = 17 }; /* the browser build has one more */
 enum { FART_TYPES = 16 };
 #endif
 enum { FART_NAME = 11, FART_KIT_PADS = 16, FART_NO_TRACK = 0xff };
-/* 24 bytes (28 with knob page 4): the unit the fart sector (GROOVE_FART_OFFSET) stores. */
+/* 24 bytes (32 with knob pages 4 and 5): the unit the fart sector (GROOVE_FART_OFFSET) stores. */
 struct fart_type {
     uint8_t param[FART_PARAMS]; /* 0..127 */
     uint8_t place;

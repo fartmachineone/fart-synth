@@ -11,7 +11,7 @@ opened in a real browser.
 tools/build-web-linux.sh          # needs WASI SDK 27; FM1_WASI_SDK=/path overrides the default
 node tests/page-check.mjs         # page sanity in Node
 node tests/browser-lang.mjs       # headless Chromium: English, no console errors, wasm boots
-node tests/fart-harness.mjs       # all sections; or name some: types places pitch knobs seq store cpu
+node tests/fart-harness.mjs       # all sections; or name some: types trail tails echo water places pitch knobs seq store cpu
 tools/build-firmware-linux.sh       # device firmware under Wine; see docs/DEVICE-BUILD.md
 ```
 
@@ -22,7 +22,7 @@ embedded wasm, so open it from `file://` or over HTTPS (for example behind
 
 In the simulator: select a track, open ACTIONS (SEQ+EDIT), pick
 **FART TRACK ON / OFF**, press SAVE. EDIT on that track opens the fart page:
-PRESETS = type, ALGORITHM = place, SELECT = knob page 1-3 (1-4 in the browser), K1-K4 = the
+PRESETS = type, ALGORITHM = place, SELECT = knob page 1-3 (1-5 in the browser), K1-K4 = the
 parameters. On the 808 track the fart track runs in kit mode: each pad
 plays a type (pad n -> type n+1), and pressing a key on the fart page picks
 that pad so PRESETS sets its type. SAVE on the fart page stores the 16
@@ -49,13 +49,31 @@ All harness checks pass (`node tests/fart-harness.mjs`, 11 s). WAVs and
   reverb time and the stadium's repeats, 64 = as designed; above 64 the places
   without a room gain one). HOLD does nothing without CLIMB or FADE. The first
   16 types default to 0, 0, 0, 64 and render byte-identical to before. Browser
-  saves use 748-byte records; both older layouts still load.
-- **TOILET BOWL place (browser build only)**: ceramic cavity at 230 Hz, hollow
-  ring across the bowl, small tiled room behind. Ninth place, after STADIUM PA. Things land in the
-  water while the note sounds and again just after it ends: plops (impact click,
-  short gap, low bubble at 185-425 Hz, stragglers; matched to recordings),
-  splashes (noise burst plus droplets). WET sets how often and how
-  splashy, 0 is dry; PLACE MIX sets the level.
+  saves use 816-byte records; the three older layouts still load.
+- **TOILET BOWL place (browser build only)**: a bowl with someone sat on it,
+  heard from the room. Ninth place, after STADIUM PA. Modelled on the geometry
+  (about 8 litres of air over the water, hard walls, a soft lid, a 10-15 mm
+  slot under the seat as the only way out), not on recordings:
+  - the slot and the air behind it resonate at 225 Hz (Helmholtz): a boom of
+    about +10 dB, then 12 dB per octave down;
+  - above that, four standing waves of the bowl (560, 770, 1100, 1420 Hz,
+    ringing about 30 ms) with dips between them: the hollow sound;
+  - the body soaks up the rest: a broad leak near 2 kHz about 10 dB down, a
+    low-pass at 3.5 kHz, a small tiled room behind.
+
+  Measured against open air, all 16 audible types: 125 Hz +2 to +5 dB, 250 Hz
+  0 to +6, 500 Hz and 1 kHz -5 to -9, 2 kHz -9 to -13, 4 kHz -19 to -21; level
+  within 2 dB for most, the high and squeaky ones lose 3 to 7 dB. Before this the
+  bowl was within 3 dB of open air in every octave. In the bowl the dry share
+  of PLACE MIX is squared, so the default mix lets almost no open-air sound past.
+- **Knob page 5 (browser build only), the water in the bowl**: PLOPS (how
+  often things land while the note sounds, and once more just after; 0 = none,
+  the default, so the bowl is dry until it is turned up), PLOP SIZE (small and
+  high to big and low; 64 as before), SPLASH (how many plops splash; 0 = none),
+  WATER (level; 64 as recorded). A plop is an impact click, a short gap, a low
+  bubble at 185-425 Hz and stragglers; a splash adds a noise burst and
+  droplets. The water sounds inside the same cavity as the note, so it booms
+  and is muffled with it. WET no longer affects it. Does nothing in other places.
 - **8 places**, same short QUICKIE in each. RT60 estimate (Schroeder T20):
   open air 0.15, jeans 0.06, under covers 0.06, hard chair 0.12,
   bathroom 0.72, stairwell 3.81, church pew 5.34, stadium PA 2.67 s

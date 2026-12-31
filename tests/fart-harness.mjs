@@ -22,7 +22,7 @@ const pad = (s, n) => String(s).padEnd(n);
 const src = fs.readFileSync(path.join(ROOT, 'app/fart.c'), 'utf8');
 const TYPES = [...src.matchAll(/\}, (FART_[A-Z_]+),\s+"([^"]+)"\}/g)].map(m => ({ place: m[1], name: m[2] }));
 const PLACES = ['OPEN AIR', 'JEANS', 'UNDER COVERS', 'HARD CHAIR', 'BATHROOM', 'STAIRWELL', 'CHURCH PEW', 'STADIUM PA', 'TOILET BOWL'];
-const PARAMS = ['PRESSURE', 'TENSION', 'WET', 'CHEEK', 'VOLUME', 'SPUTTER', 'ROUGH', 'STRAIN', 'SIZE', 'BRIGHT', 'PLACE MIX', 'LEVEL', 'HOLD', 'CLIMB', 'FADE', 'ECHO'];
+const PARAMS = ['PRESSURE', 'TENSION', 'WET', 'CHEEK', 'VOLUME', 'SPUTTER', 'ROUGH', 'STRAIN', 'SIZE', 'BRIGHT', 'PLACE MIX', 'LEVEL', 'HOLD', 'CLIMB', 'FADE', 'ECHO', 'PLOPS', 'PLOP SIZE', 'SPLASH', 'WATER'];
 if (TYPES.length !== 17) throw Error(`parsed ${TYPES.length} factory types from app/fart.c`);
 
 function fartSim(track = 1) {
@@ -34,7 +34,7 @@ function fartSim(track = 1) {
   return sim;
 }
 // SELECT moves one knob page per detent, like the other page selectors.
-function knobPage(sim, page) { for (let i = 0; i < 3; i++) sim.turn(ENC.SELECT, -1); for (let i = 0; i < page; i++) sim.turn(ENC.SELECT, 1); }
+function knobPage(sim, page) { for (let i = 0; i < 4; i++) sim.turn(ENC.SELECT, -1); for (let i = 0; i < page; i++) sim.turn(ENC.SELECT, 1); }
 function setParam(sim, p, v) { knobPage(sim, p >> 2); sim.setKnob(p & 3, v); }
 // Hold a key from 10 ms for `hold` seconds; render `total` seconds.
 function play(sim, key, hold, total) {
@@ -157,7 +157,7 @@ if (want('tails')) {
 if (want('echo')) {
   const rows = [];
   for (let p = 0; p < PLACES.length; p++) {
-    const run = v => { const sim = fartSim(); sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, p); if (PLACES[p] === 'TOILET BOWL') setParam(sim, 2, 0); setParam(sim, 15, v); const r = play(sim, 7, 0.15, 12), s = stats(r); sane(`echo ${PLACES[p]} ${v}`, s);
+    const run = v => { const sim = fartSim(); sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, p); setParam(sim, 15, v); const r = play(sim, 7, 0.15, 12), s = stats(r); sane(`echo ${PLACES[p]} ${v}`, s);
       // The tail must die away and the voice go idle.
       const e = envelope(mono(r)); check(e[e.length - 2] < e[60] + 1e-6, `echo ${PLACES[p]} ${v}: does not decay`); return s; };
     const [lo, mid, hi] = [0, 64, 127].map(run), dry = p < 3;
@@ -170,36 +170,39 @@ if (want('echo')) {
 }
 
 // ---------------------------------------------------------------- water
-// Plops and splashes in the toilet bowl: none when WET is 0 or in any other
-// place, more with WET, at least one after the end, no clipping, and it falls silent.
+// Plops and splashes in the toilet bowl, on knob page 5: none until PLOPS comes
+// up (so none by default) or in any other place, more with PLOPS, splashes only
+// with SPLASH, at least one plop after the end, no clipping, and it falls silent.
 if (want('water')) {
   const bowl = PLACES.indexOf('TOILET BOWL'), rows = [];
-  const run = (type, place, wet, takes, save) => {
+  const run = (type, place, plops, takes, save, splash = null) => {
     const sim = fartSim(), t = TYPES.findIndex(v => v.name === type);
     sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, place - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' ')));
-    if (wet !== null) setParam(sim, 2, wet);
-    let plops = 0, splashes = 0, after = 0, peak = -99, sec = 0, end = 0;
+    if (plops !== null) setParam(sim, 16, plops);
+    if (splash !== null) setParam(sim, 18, splash);
+    let n = 0, splashes = 0, after = 0, peak = -99, sec = 0, end = 0;
     for (let i = 0; i < takes; i++) {
       const w0 = sim.x.fart_test_water(); let c0 = sim.x.fart_test_cycles(), lastOpen = 0, atEnd = w0;
       const r = sim.render(10, (b, now) => { if (b === 3) sim.key(7, 1); if (b === Math.round(7 * SR / BLOCK)) sim.key(7, 0);
         const c = sim.x.fart_test_cycles(); if (c !== c0) { c0 = c; lastOpen = now; atEnd = sim.x.fart_test_water(); } });
-      const w1 = sim.x.fart_test_water(), s = stats(r); sane(`water ${type} wet ${wet}`, s);
-      plops += (w1 & 65535) - (w0 & 65535); splashes += (w1 >>> 16) - (w0 >>> 16); after += (w1 & 65535) - (atEnd & 65535);
+      const w1 = sim.x.fart_test_water(), s = stats(r); sane(`water ${type} plops ${plops}`, s);
+      n += (w1 & 65535) - (w0 & 65535); splashes += (w1 >>> 16) - (w0 >>> 16); after += (w1 & 65535) - (atEnd & 65535);
       peak = Math.max(peak, s.peakDb); sec += lastOpen; const e = envelope(mono(r)); end = Math.max(end, e[e.length - 2]);
-      if (save && !i) writeWav(path.join(OUT, `water-${slug(type)}-wet${wet ?? 'default'}.wav`), r.left, r.right);
+      if (save && !i) writeWav(path.join(OUT, `water-${slug(type)}-plops${plops}${splash === null ? '' : '-splash' + splash}.wav`), r.left, r.right);
     }
-    const q = { type, place: PLACES[place], wet: wet ?? 'own', note: f1(sec / takes), plops: plops / takes, splashes: splashes / takes, after: after / takes, peak: f1(peak) };
-    check(peak < -2, `water ${type} wet ${wet}: peaks at ${f1(peak)} dB`);
-    check(end < 1e-4, `water ${type} wet ${wet}: still sounding at 10 s`);
+    const q = { type, place: PLACES[place], plops: plops ?? 'own', splash: splash ?? 'own', note: f1(sec / takes), landed: n / takes, splashes: splashes / takes, after: after / takes, peak: f1(peak) };
+    check(peak < -2, `water ${type} plops ${plops}: peaks at ${f1(peak)} dB`);
+    check(end < 1e-4, `water ${type} plops ${plops}: still sounding at 10 s`);
     rows.push(q); return q;
   };
-  const dry = run('CLASSIC', bowl, 0, 2), few = run('LONG HAUL', bowl, 20, 5, true), lots = run('LONG HAUL', bowl, 120, 5, true), other = run('WET ONE', PLACES.indexOf('BATHROOM'), 120, 2);
-  check(dry.plops === 0 && other.plops === 0, `water where there should be none: ${dry.plops} dry bowl, ${other.plops} bathroom`);
-  check(few.plops >= 2 && lots.plops > 1.5 * few.plops, `WET barely changes the water: ${few.plops} against ${lots.plops} plops`);
-  check(lots.splashes > few.splashes, `WET does not add splashes: ${few.splashes} against ${lots.splashes}`);
-  for (const t of ['QUICKIE', 'WET ONE', 'TRAIL OFF']) { const q = run(t, bowl, null, 4, true); check(q.after >= 1, `water ${t}: only ${q.after} plops after the end`); }
+  const dry = run('WET ONE', bowl, null, 2), few = run('LONG HAUL', bowl, 20, 5, true), lots = run('LONG HAUL', bowl, 120, 5, true), other = run('WET ONE', PLACES.indexOf('BATHROOM'), 120, 2);
+  const calm = run('LONG HAUL', bowl, 120, 5, true, 0), splashy = run('LONG HAUL', bowl, 120, 5, true, 127);
+  check(dry.landed === 0 && other.landed === 0, `water where there should be none: ${dry.landed} with PLOPS at its default, ${other.landed} bathroom`);
+  check(few.landed >= 1 && lots.landed > 2 * few.landed, `PLOPS barely changes the water: ${few.landed} against ${lots.landed} plops`);
+  check(calm.splashes === 0 && splashy.splashes > lots.splashes && lots.splashes > 0, `SPLASH does not set the splashes: ${calm.splashes} / ${lots.splashes} / ${splashy.splashes} at 0 / 64 / 127`);
+  for (const t of ['QUICKIE', 'WET ONE', 'TRAIL OFF']) { const q = run(t, bowl, 100, 4, true); check(q.after >= 1, `water ${t}: only ${q.after} plops after the end`); }
   report.water = rows;
-  table('water in the bowl, per note (key held to the end)', rows, [['type', 11], ['place', 13], ['wet', 5], ['note', 6], ['plops', 7], ['splashes', 9], ['after', 7], ['peak', 7]]);
+  table('water in the bowl, per note (key held to the end)', rows, [['type', 11], ['place', 13], ['plops', 6], ['splash', 7], ['note', 6], ['landed', 7], ['splashes', 9], ['after', 7], ['peak', 7]]);
 }
 
 // ---------------------------------------------------------------- places
@@ -209,7 +212,6 @@ if (want('places')) {
     const sim = fartSim();
     sim.turn(ENC.PRESETS, 8); // QUICKIE: short and percussive, so the room shows
     sim.turn(ENC.ALGO, p);
-    if (PLACES[p] === 'TOILET BOWL') setParam(sim, 2, 0); // no water: measure the room
     const r = play(sim, 7, 0.15, 7);
     const s = stats(r); sane(`place ${PLACES[p]}`, s);
     const x = mono(r), early = spectrum(x, 0, Math.round(0.4 * SR));
@@ -228,8 +230,9 @@ if (want('places')) {
   // Design RT60s: bathroom 0.7, stairwell 4, church 5.5, stadium 2.5 s; accept within a factor of 2.
   for (const [n, want] of [['BATHROOM', 0.7], ['STAIRWELL', 4], ['CHURCH PEW', 5.5], ['STADIUM PA', 2.5], ['TOILET BOWL', 0.5]])
     check(rt(n) > want / 2 && rt(n) < want * 2, `${n}: RT60 estimate ${f1(rt(n))} s, designed ${want} s`);
-  // Every type in the toilet bowl: no clipping, level near open air, and the cavity booms.
-  const bowl = PLACES.indexOf('TOILET BOWL'), low = [];
+  // Every type in the toilet bowl: no clipping, level near open air, and it sounds sat on:
+  // against open air the 250 Hz octave (the slot resonance at 225 Hz) comes up and the top goes.
+  const bowl = PLACES.indexOf('TOILET BOWL'), low = [], sat = [];
   for (let t = 0; t < TYPES.length; t++) {
     const run = p => { const sim = fartSim(); sim.turn(ENC.PRESETS, t);
       const from = PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' ')); sim.turn(ENC.ALGO, p - from);
@@ -238,8 +241,15 @@ if (want('places')) {
     if (TYPES[t].name === 'CLASSIC' || TYPES[t].name === 'WET ONE') writeWav(path.join(OUT, `bowl-${slug(TYPES[t].name)}.wav`), b.r.left, b.r.right);
     check(b.s.peakDb < -1, `${TYPES[t].name} in the bowl peaks at ${f1(b.s.peakDb)} dB`);
     low.push(`${TYPES[t].name} ${f1(d)}/${f1(b.s.peakDb)}`);
+    if (TYPES[t].name === 'SILENT') continue; // hiss only: nothing under 1 kHz to boom
+    const oa = bands(spectrum(mono(a.r))), ob = bands(spectrum(mono(b.r))), gain = oa.map((v, i) => 10 * Math.log10((ob[i] + 1e-20) / (v + 1e-20)));
+    const boom = gain[2] - gain[3], top = gain[5], air = gain[6]; // 250 over 500 Hz; 2 kHz; 4 kHz
+    check(boom > 3, `${TYPES[t].name} in the bowl: 250 Hz only ${f1(boom)} dB over 500 Hz, no boom`);
+    check(top < -6 && air < -14, `${TYPES[t].name} in the bowl: 2 kHz ${f1(top)} dB, 4 kHz ${f1(air)} dB against open air, not muffled`);
+    sat.push(`${TYPES[t].name} ${gain.slice(1, 7).map(v => v.toFixed(0)).join(' ')}`);
   }
   console.log('\ntoilet bowl, each type: RMS against open air / peak, dB\n' + low.join(', '));
+  console.log('toilet bowl, each type: octaves 125..4k against open air, dB\n' + sat.join(', '));
   const oct = n => { const s = bands(rows.find(r => r.place === n).spec); return s.map(v => 10 * Math.log10(v / s.reduce((p, q) => p + q, 0) + 1e-9)); };
   console.log('octaves 63..8k, dB of total: open air ' + oct('OPEN AIR').map(f1).join(' ') + ' | bathroom ' + oct('BATHROOM').map(f1).join(' ') + ' | bowl ' + oct('TOILET BOWL').map(f1).join(' '));
   rows.forEach(r => delete r.spec);
@@ -298,21 +308,25 @@ if (want('knobs')) {
   const TAKES = 4, rows = [];
   const FEATURES = { rmsDb: [v => v, 1.5], duration: [v => Math.log(Math.max(v, 0.01)), 0.2], pulseHz: [v => Math.log(Math.max(v, 1)), 0.15],
     centroid: [v => Math.log(Math.max(v, 1)), 0.12], rt60: [v => v, 0.12], pulseStrength: [v => v, 0.08], flutter: [v => v, 0.12],
-    openings: [v => Math.log(Math.max(v, 1)), 0.15] }; // valve openings in the take
+    openings: [v => Math.log(Math.max(v, 1)), 0.15], // valve openings in the take
+    plops: [v => Math.log(Math.max(v, 0.5)), 0.5], splashes: [v => Math.log(Math.max(v, 0.5)), 0.5] }; // things landing in the bowl
   const mean = a => a.reduce((p, q) => p + q, 0) / a.length;
   const sd = a => { const m = mean(a); return Math.sqrt(a.reduce((p, q) => p + (q - m) ** 2, 0) / Math.max(1, a.length - 1)); };
   for (let p = 0; p < PARAMS.length; p++) {
     const sim = fartSim();
     if (PARAMS[p] === 'HOLD') { setParam(sim, 13, 100); setParam(sim, 14, 100); } // HOLD needs a climb and a fade to delay
     if (PARAMS[p] === 'PLACE MIX' || PARAMS[p] === 'ECHO') { sim.turn(ENC.PRESETS, 8); sim.turn(ENC.ALGO, 4); } // QUICKIE in the bathroom: a room to mix
+    const water = p >= 16; // page 5: SILENT in the toilet bowl, so the water is all there is to hear
+    if (water) { sim.turn(ENC.PRESETS, 5); sim.turn(ENC.ALGO, PLACES.indexOf('TOILET BOWL')); if (PARAMS[p] !== 'PLOPS') setParam(sim, 16, 127); }
     if (PARAMS[p] === 'ROUGH' || PARAMS[p] === 'STRAIN') for (const [q, v] of [[2, 0], [3, 0], [5, 0], [6, 0], [7, 0]]) if (q !== p) setParam(sim, q, v); // steady valve, so the modulation shows
     knobPage(sim, p >> 2);
     const label = sim.knobs()[p & 3].label;
     check(label === PARAMS[p], `knob ${p}: page shows "${label}", expected ${PARAMS[p]}`);
-    const total = PARAMS[p] === 'VOLUME' || PARAMS[p] === 'STRAIN' ? 6 : 3;
-    const take = () => { const c = sim.x.fart_test_cycles(), r = play(sim, 7, 0.8, total); r.openings = sim.x.fart_test_cycles() - c; sim.idle(0.3); return r; };
+    const total = PARAMS[p] === 'VOLUME' || PARAMS[p] === 'STRAIN' ? 6 : water ? 7 : 3;
+    const take = () => { const c = sim.x.fart_test_cycles(), w = sim.x.fart_test_water(), r = play(sim, 7, water ? 6 : 0.8, total); r.openings = sim.x.fart_test_cycles() - c;
+      const w1 = sim.x.fart_test_water(); r.plops = (w1 & 65535) - (w & 65535); r.splashes = (w1 >>> 16) - (w >>> 16); sim.idle(0.3); return r; };
     const base = parseInt(sim.knobs()[p & 3].value, 10);
-    const group = value => { sim.setKnob(p & 3, value); const out = []; for (let i = 0; i < TAKES; i++) { const r = take(); out.push({ r, s: { ...stats(r), openings: r.openings } }); } return out; };
+    const group = value => { sim.setKnob(p & 3, value); const out = []; for (let i = 0; i < TAKES; i++) { const r = take(); out.push({ r, s: { ...stats(r), openings: r.openings, plops: r.plops, splashes: r.splashes } }); } return out; };
     const lo = group(8), hi = group(120);
     writeWav(path.join(OUT, `knob-${String(p + 1).padStart(2, '0')}-${slug(PARAMS[p])}-low.wav`), lo[0].r.left, lo[0].r.right);
     writeWav(path.join(OUT, `knob-${String(p + 1).padStart(2, '0')}-${slug(PARAMS[p])}-high.wav`), hi[0].r.left, hi[0].r.right);
@@ -337,9 +351,9 @@ if (want('knobs')) {
       ...cells, changed: changed.join(',') });
   }
   report.knobs = rows;
-  table(`knobs: low (8) / high (120), ${TAKES} takes each, type CLASSIC (ROUGH and STRAIN with the other wet/cheek/sputter/strain/rough knobs at 0; HOLD with CLIMB and FADE at 100; PLACE MIX and ECHO on QUICKIE in BATHROOM); spec = within/between dB`, rows,
+  table(`knobs: low (8) / high (120), ${TAKES} takes each, type CLASSIC (ROUGH and STRAIN with the other wet/cheek/sputter/strain/rough knobs at 0; HOLD with CLIMB and FADE at 100; PLACE MIX and ECHO on QUICKIE in BATHROOM; page 5 on SILENT in TOILET BOWL, key held 6 s, PLOPS at 127 for the other three); spec = within/between dB`, rows,
     [['param', 10], ['page', 5], ['def', 4], ['spec', 9], ['rmsDb', 12], ['duration', 10], ['pulseHz', 12], ['centroid', 11], ['rt60', 10],
-     ['pulseStrength', 14, 'pulseStrength'], ['flutter', 10], ['openings', 12], ['changed', 40]]);
+     ['pulseStrength', 14, 'pulseStrength'], ['flutter', 10], ['openings', 12], ['plops', 9], ['splashes', 9], ['changed', 40]]);
 }
 
 // ---------------------------------------------------------------- sequencer, kit mode
@@ -419,7 +433,7 @@ if (want('seq')) {
 // blocks the sector without touching it; stock project bytes are unchanged.
 if (want('store')) {
   const u32 = (b, at) => (b[at] | b[at + 1] << 8 | b[at + 2] << 16 | b[at + 3] << 24) >>> 0;
-  const RECORD = 748, TYPE = 28, SLOTS = 5, KIT = 12 + 17 * TYPE;
+  const RECORD = 816, TYPE = 32, SLOTS = 5, KIT = 12 + 17 * TYPE;
   const records = flash => {
     const out = [];
     for (let i = 0; i < SLOTS; i++) {
@@ -485,24 +499,26 @@ if (want('store')) {
       `journal not finished before the next record: ${JSON.stringify(r2)}`);
     check(keyType(fart808(h), KEY) === want7, 'record after journal recovery lost the kit map');
   }
-  // Saves from before knob page 4 (24-byte types; 16 or 17 of them) still load,
-  // the new knobs start at their factory values, and the next SAVE appends the new layout.
-  for (const count of [16, 17]) {
-    const bytes = 272 + 24 * count, rec = f.slice(FLASH.FART + RECORD, FLASH.FART + 2 * RECORD), g = f.slice(), old = new Uint8Array(bytes);
+  // Saves from before knob page 5 still load: 16 or 17 types with knob pages 1-3
+  // (24-byte types), or 17 with page 4 too (28 bytes). The knobs they lack start at
+  // their factory values, and the next SAVE appends the new layout.
+  for (const [count, knobs] of [[16, 12], [17, 12], [17, 16]]) {
+    const size = knobs + 12, bytes = 272 + size * count, rec = f.slice(FLASH.FART + RECORD, FLASH.FART + 2 * RECORD), g = f.slice(), old = new Uint8Array(bytes);
     old.set(rec.subarray(0, 12)); old[6] = bytes & 255; old[7] = bytes >> 8;
-    for (let t = 0; t < count; t++) { const q = 12 + TYPE * t; old.set(rec.subarray(q, q + 12), 12 + 24 * t); old.set(rec.subarray(q + 16, q + 28), 24 + 24 * t); }
-    old.set(rec.subarray(KIT, KIT + 256), 12 + 24 * count);
+    for (let t = 0; t < count; t++) { const q = 12 + TYPE * t; old.set(rec.subarray(q, q + knobs), 12 + size * t); old.set(rec.subarray(q + 20, q + 32), 12 + size * t + knobs); }
+    if (knobs === 16) old[12 + size * edited + 15] = 77; // an edited ECHO, to see page 4 carried over
+    old.set(rec.subarray(KIT, KIT + 256), 12 + size * count);
     let crc = ~0; for (const v of old.subarray(0, bytes - 4)) { crc ^= v; for (let k = 0; k < 8; k++) crc = crc >>> 1 ^ (crc & 1 ? 0xedb88320 : 0); }
     new DataView(old.buffer).setUint32(bytes - 4, ~crc >>> 0, true);
     g.fill(255, FLASH.FART, FLASH.FART + 4096); g.set(old, FLASH.FART);
-    const m = fart808(g);
-    check(keyType(m, KEY) === want7, `${count}-type save: kit map not loaded`);
+    const m = fart808(g), what = `${count}-type, ${knobs}-knob save`;
+    check(keyType(m, KEY) === want7, `${what}: kit map not loaded`);
     m.tap(BTN.SAVE); m.idle(0.05);
     const h = m.flash(), at = FLASH.FART + RECORD, q = at + 12 + TYPE * edited;
-    check(u32(h, at) === 0x31464d46 && u32(h, at + 8) === 8 && h[q] === 9, `${count}-type save: not carried into the new layout`);
-    check([...h.subarray(q + 12, q + 16)].join() === '0,0,0,64' && String.fromCharCode(...h.subarray(q + 17, q + 17 + TYPES[edited].name.length)) === TYPES[edited].name,
-      `${count}-type save: page 4 or name wrong after re-saving`);
-    check(keyType(fart808(h), KEY) === want7, `${count}-type save: lost after re-saving`);
+    check(u32(h, at) === 0x31464d46 && u32(h, at + 8) === 8 && h[q] === 9, `${what}: not carried into the new layout`);
+    check([...h.subarray(q + 12, q + 20)].join() === `0,0,0,${knobs === 16 ? 77 : 64},0,64,64,64` && String.fromCharCode(...h.subarray(q + 21, q + 21 + TYPES[edited].name.length)) === TYPES[edited].name,
+      `${what}: pages 4 and 5 or name wrong after re-saving: ${[...h.subarray(q + 12, q + 20)].join()}`);
+    check(keyType(fart808(h), KEY) === want7, `${what}: lost after re-saving`);
   }
   // Legacy bank larger than the new limit: sector left alone, factory types used.
   {

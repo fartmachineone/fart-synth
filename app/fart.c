@@ -21,9 +21,11 @@ static FM1_AUDIO_CODE void barrier(void)
 
 /* Factory types; SAVE on the fart page stores edits (see Storage).
  * Parameters: PRESSURE TENSION WET CHEEK | VOLUME SPUTTER ROUGH STRAIN |
- * SIZE BRIGHT PLACE-MIX LEVEL | (browser) HOLD CLIMB FADE ECHO, 0..127. */
+ * SIZE BRIGHT PLACE-MIX LEVEL | (browser) HOLD CLIMB FADE ECHO |
+ * PLOPS PLOP-SIZE SPLASH WATER, 0..127. */
 #ifdef FART_TRAIL
-#define PAGE4 , 0, 0, 0, 64 /* HOLD CLIMB FADE ECHO: no tail, the place's own echo */
+#define PAGE5 , 0, 64, 64, 64     /* PLOPS PLOP-SIZE SPLASH WATER: no water until PLOPS comes up */
+#define PAGE4 , 0, 0, 0, 64 PAGE5 /* HOLD CLIMB FADE ECHO: no tail, the place's own echo */
 #else
 #define PAGE4
 #endif
@@ -47,7 +49,7 @@ static const struct fart_type factory[FART_TYPES] = {
 #ifdef FART_TRAIL
     /* Long; climbs in pitch and fades as the gas runs out.
      * SPUTTER stays 0: it rolls per opening, so any more stutters here. */
-    {{ 64,  44,  12,   8, 122,   0,  16,  20,  55,  60, 100,  98, 0, 68, 64, 64}, FART_OPEN_AIR, "TRAIL OFF"},
+    {{ 64,  44,  12,   8, 122,   0,  16,  20,  55,  60, 100,  98, 0, 68, 64, 64 PAGE5}, FART_OPEN_AIR, "TRAIL OFF"},
 #endif
 };
 
@@ -192,7 +194,7 @@ void fart_all_off(void) { push(&rings[0], (uint32_t)EV_ALL_OFF << 16); }
 
 /* ---- Storage. One 4 KiB sector at GROOVE_FART_OFFSET, carved off the top
  * of the sample bank below the DX7 library. Six 656-byte records (five of
- * 748 in the browser build, with one more type and knob page) are
+ * 816 in the browser build, with one more type and two more knob pages) are
  * appended in turn (version, sequence, CRC); the valid record with the
  * newest sequence wins, so a torn write falls back to the one before and
  * the sector is erased once per six (five) saves. When it is full, the new record
@@ -280,16 +282,19 @@ static void store_apply(void)
     store_sequence = record.sequence;
 }
 #ifdef FART_TRAIL
-/* Browser saves from before knob page 4: 24-byte types, 16 or 17 of them,
- * each layout on its own stride. Only read when no current record exists;
- * the next SAVE writes the new layout. What they lack stays factory. */
+/* Browser saves from before knob page 5: 16 or 17 types with knob pages
+ * 1-3 (24-byte types), then 17 with page 4 as well (28 bytes), each layout
+ * on its own stride. Only read when no current record exists; the next SAVE
+ * writes the new layout. What they lack stays factory. */
 static int store_load_old(void)
 {
-    enum { HEAD = offsetof(struct store, types), OLD_TYPE = 24, OLD_PARAMS = 12, MAX = HEAD + 17 * OLD_TYPE + sizeof record.kit + 4 };
+    enum { HEAD = offsetof(struct store, types), TAIL = sizeof record.kit + 4, MAX = HEAD + 17 * 28 + TAIL };
+    static const uint8_t layout[3][2] = {{16, 12}, {17, 12}, {17, 16}}; /* types, knobs */
     static uint8_t old[MAX];
     int found = 0; uint32_t sequence = 0;
-    for (unsigned count = 16; count <= 17; ++count) {
-        uint32_t bytes = MAX - (17 - count) * OLD_TYPE;
+    for (unsigned l = 0; l < 3; ++l) {
+        const unsigned count = layout[l][0], OLD_PARAMS = layout[l][1], OLD_TYPE = OLD_PARAMS + 1 + FART_NAME;
+        uint32_t bytes = HEAD + count * OLD_TYPE + TAIL;
         for (unsigned i = 0; i < FM1_FLASH_SECTOR_BYTES / bytes; ++i) {
             struct store head; uint32_t crc;
             if (fm1_flash_read(GROOVE_FART_OFFSET + i * bytes, old, bytes)) return 0;

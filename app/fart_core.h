@@ -23,8 +23,10 @@
 
 #define FART_RATE 44100.0f
 /* Knob page 4: the note's tail (HOLD, CLIMB, FADE as the gas runs out) and
- * the place's ECHO length; also the TOILET BOWL place. Browser build only for now, the device image has
- * no flash to spare. */
+ * the place's ECHO length. Also the TOILET BOWL place, and knob page 5 for
+ * the water in it: PLOPS (how often things land, 0 none), PLOP SIZE, SPLASH
+ * (how many of them splash, 0 none) and WATER (its level). Browser build
+ * only for now, the device image has no flash to spare. */
 #ifdef FM1_OPEN_WEB
 #define FART_TRAIL 1
 #endif
@@ -35,6 +37,7 @@ enum fart_param {
     FART_SIZE, FART_BRIGHT, FART_PLACE_MIX, FART_LEVEL,     /* page 3 */
 #ifdef FART_TRAIL
     FART_HOLD, FART_CLIMB, FART_FADE, FART_ECHO,            /* page 4 */
+    FART_PLOPS, FART_PLOP_SIZE, FART_SPLASH, FART_WATER,    /* page 5 */
 #endif
     FART_PARAMS
 };
@@ -58,7 +61,7 @@ typedef struct { float z1, z2, b0, a1, a2; } fart_lp2_t;
  * whose pitch barely climbs) and smaller ones after it. A splash adds a
  * noise burst and a scatter of droplets.
  * Its own random seed, so the voice is the same with and without it. */
-enum { FART_BUBBLES = 10 };
+enum { FART_BUBBLES = 10, FART_BOWL_FILTERS = 6 };
 typedef struct { float phase, inc, grow, env, decay, amp, attack; unsigned wait; } fart_bubble_t;
 typedef struct {
     fart_bubble_t bubble[FART_BUBBLES];
@@ -106,6 +109,7 @@ typedef struct fart {
     float trail, trail_follow, trail_hold, trail_fade; /* from CLIMB, HOLD, FADE */
     float trail_gain;
     unsigned echo_v; /* ECHO (0..127) the place settings were computed for */
+    float plop_rate, plop_size, splash_amt, water_gain; /* from page 5; rate 0 = no water */
 #endif
     float ap[4][128];
     unsigned note_cycles;
@@ -121,6 +125,7 @@ typedef struct fart {
     float place_energy;
 #ifdef FART_TRAIL
     fart_water_t water;
+    fart_svf_t bowl[FART_BOWL_FILTERS]; /* slot resonance, four cavity modes, the leak above them */
 #endif
     unsigned er_pos, comb_pos, fdn_pos, echo_pos, phase4, phase8;
     int16_t er[FART_ER_LEN], comb[FART_COMB_LEN];
