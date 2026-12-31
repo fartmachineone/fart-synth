@@ -30,6 +30,7 @@ function fartSim(track = 1) {
   sim.selectTrack(track);
   sim.toggleFartTrack();
   sim.openFartPage();
+  sim.turn(ENC.PRESETS, 1); // the page opens on the last type; the checks count from the first
   return sim;
 }
 // SELECT moves one knob page per detent, like the other page selectors.
@@ -80,6 +81,14 @@ if (want('types')) {
 // ---------------------------------------------------------------- trail
 // TRAIL OFF held to the end: long, climbs in pitch, fades, and ends by itself.
 if (want('trail')) {
+  { // The page opens by itself on TRAIL OFF, ready to play.
+    const sim = new Sim(module); sim.idle(6);
+    check(sim.page() === PAGE.FART, `after boot the page is ${sim.page()}, not the fart page`);
+    sim.x.fart_test_reset(); sim.key(7, 1); sim.idle(0.1); sim.key(7, 0); sim.idle(0.05);
+    const log = new Uint32Array(sim.mem, sim.x.fart_test_events(), 2), type = sim.x.fart_test_count() ? log[1] >> 16 : -1;
+    check(TYPES[type]?.name === 'TRAIL OFF', `after boot a key plays ${TYPES[type]?.name ?? 'nothing'}, not TRAIL OFF`);
+    console.log(`opens on: ${TYPES[type]?.name}`);
+  }
   const type = TYPES.findIndex(t => t.name === 'TRAIL OFF'), rows = [];
   for (const key of [0, 7, 14]) {
     const sim = fartSim();

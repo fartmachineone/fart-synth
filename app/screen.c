@@ -2637,7 +2637,8 @@ void groove_screen_control(void)
     }
 #if defined(FM1_OPEN_WEB) && !defined(FART_NO_WEB_AUTOSTART)
     /* Browser page: come up with the fart voice on the first melodic
-     * track and its page open, ready to play from the keys. Once only,
+     * track on TRAIL OFF (the last type), its page open, ready to play
+     * from the keys. Once only,
      * after the logo, and only if nothing has claimed the fart voice yet. */
     {
         static unsigned web_fart_started;
@@ -2646,6 +2647,7 @@ void groove_screen_control(void)
             unsigned t = track;
             if (groove_pad_count(t)) for (t = 0; t < GROOVE_TRACKS && groove_pad_count(t); ++t) {}
             if (fart_track() == FART_NO_TRACK && t < GROOVE_TRACKS && !fart_track_set(t)) {
+                fart_select_type(0, -1); /* from CLASSIC back round to the last */
                 track = t; page = FART; cache->shown_page = ~0U; input_changed = 1;
             }
         }
