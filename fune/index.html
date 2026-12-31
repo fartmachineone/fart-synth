@@ -106,7 +106,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
 <dialog id="about" aria-labelledby="about-h">
   <form method="dialog"><button class="close" aria-label="Close">×</button></form>
   <h2 id="about-h">Fart Synth <small>based on Fune</small></h2>
-  <p>The Fune firmware for the FM-1 with the FART synth and the PLACE effect added, running in your browser. PRESETS picks the sound; SCL and EDIT open the fart's knobs, FX the place.</p>
+  <p>The Fune firmware for the FM-1 with the FART synth, its kit and the PLACE effect added, running in your browser. EDIT opens the FART page: SELECT turns its five pages of knobs, PRESETS picks the type, ALGORITHM the place.</p>
   <h3>Keys</h3>
   <p class="kb">
 <span><kbd>Z</kbd>–<kbd>'</kbd> <kbd>Q</kbd>–<kbd>O</kbd> keys</span>
@@ -117,7 +117,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
   <span><kbd>Shift</kbd>-click holds a button</span>
   </p>
   <h3>Credits</h3>
-  <p>Fune by Leo Kuroshita, H&uuml;gelton Instruments (MPL-2.0) &middot; panel drawing from Felucca's browser page (GPL-3.0), after charlesvestal's <a href="https://github.com/charlesvestal/fm1-x0x">X0X</a> &middot; FART and PLACE by fartmachineone (MPL-2.0)</p>
+  <p>Fune by Leo Kuroshita, H&uuml;gelton Instruments (MPL-2.0) &middot; panel drawing from Felucca's browser page (GPL-3.0), after charlesvestal's <a href="https://github.com/charlesvestal/fm1-x0x">X0X</a> &middot; FART, FKIT and PLACE by fartmachineone (MPL-2.0)</p>
   <p>The page as a whole is under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a>, with no warranty: <a href="../fart-simulators-source.zip">source</a>, <a href="LICENSES.txt">licences</a>.</p>
   <p><small>M-VAVE and FM-1 are trademarks of their respective owners, who have no part in this page.</small></p>
 </dialog>
@@ -507,11 +507,10 @@ async function switchOn() {
     }
     M.kreiselStored = (k, i, bytes, latest) => { try { if (bytes) localStorage[`${PRE}slot.${k}.${i}`] = b64(bytes); else delete localStorage[`${PRE}slot.${k}.${i}`]; localStorage[PRE + "latest"] = latest; } catch { console.warn("not kept: this browser is full"); } };
     const fresh = c("store_start", Number(localStorage[PRE + "latest"] ?? -1)) !== 0;
-    if (fresh) {   // nothing saved: track 1 is FART in PLACE
+    if (fresh) {   // nothing saved: track 1 is FART
       for (let e = 0; e < c("engine_count"); e++) if (str("engine_name", e) === "FART") c("set_track_engine", 0, e);
-      for (let e = 1; e <= c("effect_count"); e++) if (str("effect_name", e) === "PLACE") c("set_track_fx", 0, 0, e);
     }
-    act(A.groupDown, G[B.SCL]); act(A.groupUp, G[B.SCL]);                       // open on the engine's knobs
+    act(A.groupDown, G[B.EDIT]); act(A.groupUp, G[B.EDIT]);                     // open on the FART page
     const url = URL.createObjectURL(new Blob([window.KREISEL_WORKLET], { type: "text/javascript" }));
     await ac.audioWorklet.addModule(url);
     au = new AudioWorkletNode(ac, "kreisel", { numberOfInputs: 0, outputChannelCount: [2] });
@@ -520,7 +519,7 @@ async function switchOn() {
       const w = Uint8Array.from(atob(window.KREISEL_AUDIO_WASM), (x) => x.charCodeAt(0)).buffer; au.port.postMessage({ wasm: w }, [w]);
     });
     au.connect(ac.destination); await ac.resume();
-    // the opening sound: Trail Off, its room kept. PRESETS goes on from there (Fune with fune-patches/presets-step-through-plugins.patch)
+    // the opening sound: Trail Off, in its own place. PRESETS goes on from there
     if (fresh) for (let i = 0; i < c("type_count", 0); i++) if (M.UTF8ToString(c("type_name", 0, i)) === "Trail Off") c("type_apply", 0, i);
     node = au; window.funeTest = { c, M };
     document.getElementById("start").hidden = true; frame();

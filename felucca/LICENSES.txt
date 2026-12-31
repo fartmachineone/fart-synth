@@ -957,6 +957,12 @@ thanks the work below; each keeps its own licence (see [LICENSE](LICENSE), [LICE
   (external MIDI-clock sequencer and ARP phase drift fix, #269; TRS MIDI clock timestamping under CC load, #258;
   STEP REC during playback, #256)
 
+## FART engine and page (this fork)
+
+- `firmware/src/fart/`, `eng_fart.c`, `ui_fart.c`: this fork's, from fm1-fart-synth.
+- The FART page's 5 x 7 letters and knob colours: M-VAVE's [FM1 Open](https://github.com/m-vave/fm1_open) (`app/screen.c`, GPL-3.0-only
+  with a linking exception).
+
 
 ==============================================================================
 Apache-2.0-msfa.txt
