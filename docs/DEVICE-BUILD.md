@@ -1,7 +1,11 @@
 # Device firmware: building on Linux, flashing, storage (2026-12-30)
 
-**Status:** a flashable package exists and fits M-VAVE's flash layout
-unchanged. To make room, the device build leaves out the compiled-in V15
+**Status (2026-12-31):** the device build has everything the browser has:
+TRAIL OFF, all five knob pages, nine places, the bowl's water. It fits
+M-VAVE's flash layout unchanged, with 13 bytes to spare; see
+[Fitting the full set](#fitting-the-full-set-2026-12-31) for how. The table
+and the memory figures below it are the first package's (2026-12-30, 16
+types, 8 places, 3 pages). To make room, the device build leaves out the compiled-in V15
 DX7 factory bank. The DX7 library groups are
 written back from `.syx` after flashing (see [Migration](#migration-from-stock)).
 Nothing has been flashed or run on hardware.
@@ -47,7 +51,8 @@ tools/factory-syx.py                # V15 DX7 groups as .syx into build/release/
 - the same compile flags and per-file exceptions (`-fno-lto` on screen,
   transfer and midi_router; `-Oz` on the control-only files), the same
   source order and build identity, the same link line and linker script;
-- **one deliberate difference:** `-Oz` on `app/fart_core.c` and
+- **deliberate differences** (see also [Fitting the full
+  set](#fitting-the-full-set-2026-12-31)): `-Oz` on `app/fart_core.c` and
   `app/fart.c`. Without it the image does not fit. `sdk/` is locked, so
   Build.ps1 itself can't carry this, and a Windows Build.ps1 build of this
   tree comes out too big. Use this script;
@@ -143,6 +148,33 @@ M-VAVE filled the image to within 281 bytes (stock b108106), and the engine
 305 bytes is not much. A feature added later will likely need a trim
 somewhere else.
 
+### Fitting the full set (2026-12-31)
+
+With every browser feature switched on, the image was 3,559 bytes over. It is
+now 453,908 bytes: 13 spare, free heap 227,564. No feature, place or type
+was dropped, and nothing changed in the sound: 85 harness WAVs (every type,
+place, echo, tail, knob and water setting) are byte-identical before and
+after in the browser build. What paid for it, in bytes:
+
+| Change | Saved |
+|---|---|
+| `app/board/panel.c` with `-Oz` (start-up and control reads, no audio) | 960 |
+| `app/screen.c` through LTO, which Build.ps1 avoids | 896 |
+| Room recipes: only what differs from a plain place, read in place | 600 |
+| The loader for old browser saves is browser-only | 350 |
+| Checks that could never trigger, repeated formulas, start-up defaults, factory types without padding | 660 |
+| Allpass lines moved to the end of `fart_t` (shorter addressing) | 190 |
+
+The size options apply only when the tree has `app/fart_core.c`, so
+`check-kit-faithful.sh` still tests M-VAVE's own flags.
+
+**The LTO risk.** Build.ps1 keeps three files out of LTO because the plugin
+can drop our function in favour of an empty weak default in the engine.
+That is real: with `midi_router.c` in LTO the image is 350 bytes smaller,
+passes M-VAVE's checks, and has no MIDI input at all. `fm1fw.py check` now
+fails on any function in `app/` that loses to a weak default. `screen.c`
+loses none.
+
 ### DX7 voices on the device
 
 - Library groups A–D that were never written play **EMPTY BANK**: a DX7
@@ -217,12 +249,12 @@ The sector is `GROOVE_FART_OFFSET` = user offset 512,000: the 4 KiB directly
 below the DX7 library, taken off the top of the sample bank. It is the same
 carve M-VAVE made for the library (`app/instrument.h`).
 
-- **Contents:** 16 types (12 params + place + 11-char name, 24 bytes each)
-  and a 16-pad kit map for each of the 16 project slots, in a 656-byte
+- **Contents:** 17 types (20 params + place + 11-char name, 32 bytes each)
+  and a 16-pad kit map for each of the 16 project slots, in an 816-byte
   record: magic `FMF1`, version 1, length, sequence, CRC-32.
-- **Wear:** six records per sector are appended in turn, and the newest
+- **Wear:** five records per sector are appended in turn, and the newest
   valid one wins. A torn write falls back to the previous record. The sector
-  is erased once per six saves.
+  is erased once per five saves.
 - **Power safety on compaction:** when the sector is full, the new record
   commits in the shared staging sector first (journal `FMFJ`), as the DX7
   library does. Then the sector is erased and rewritten. `recover_staging()`
@@ -267,7 +299,7 @@ Everything in this file. In particular:
 - the audio ISR calls `memset` in flash once per block (render buffer
   clear). Stock pluck, PSG, 303 and sampler renders do the same, so this
   looks tolerated, but it is not proven safe during flash writes;
-- flash erase and write timing while audio runs, and whether the 6-record
+- flash erase and write timing while audio runs, and whether the 5-record
   log and staging journal behave on real NOR flash (only the simulator's
   emulation was tested);
 - the hosted workbench's reaction to a refused 442,369–446,464-byte bank,

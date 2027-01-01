@@ -25,11 +25,9 @@
 /* Knob page 4: the note's tail (HOLD, CLIMB, FADE as the gas runs out) and
  * the place's ECHO length. Also the TOILET BOWL place, and knob page 5 for
  * the water in it: PLOPS (how often things land, 0 none), PLOP SIZE, SPLASH
- * (how many of them splash, 0 none) and WATER (its level). Browser build
- * only for now, the device image has no flash to spare. */
-#ifdef FM1_OPEN_WEB
+ * (how many of them splash, 0 none) and WATER (its level). In the browser
+ * and, just, in the device image (docs/DEVICE-BUILD.md). */
 #define FART_TRAIL 1
-#endif
 
 enum fart_param {
     FART_PRESSURE, FART_TENSION, FART_WET, FART_CHEEK,      /* page 1 */
@@ -52,7 +50,7 @@ enum fart_place {
 
 enum { FART_ER_LEN = 1024, FART_COMB_LEN = 1024, FART_FDN_LEN = 1024, FART_ECHO_LEN = 4096 };
 
-typedef struct { float lp, bp, g, r, h; } fart_svf_t;
+typedef struct { float lp, bp, g, r, h, low; } fart_svf_t;
 typedef struct { float z1, z2, b0, a1, a2; } fart_lp2_t;
 
 #ifdef FART_TRAIL
@@ -64,29 +62,36 @@ typedef struct { float z1, z2, b0, a1, a2; } fart_lp2_t;
 enum { FART_BUBBLES = 10, FART_BOWL_FILTERS = 6 };
 typedef struct { float phase, inc, grow, env, decay, amp, attack; unsigned wait; } fart_bubble_t;
 typedef struct {
+    uint32_t seed;
     fart_bubble_t bubble[FART_BUBBLES];
     float splash, splash_env, splash_decay, spray; /* spray: the faint airy tail */
     fart_svf_t tone;
     unsigned next, last, drops, drop_wait, slot; /* waits in samples; 0 = none */
     unsigned plops, splashes;                    /* counted for the harness */
-    uint32_t seed;
 } fart_water_t;
 #endif
 
+/* A place as written down (fart_core.c, recipes); all floats, grouped by unit. */
+struct place_recipe {
+    float hp_hz, ls_hz, lp_hz, hs_hz, peak_hz[3], comb_lp_hz, fdn_damp_hz;     /* Hz */
+    float er_ms[4], comb_ms, echo_ms;                                         /* tenths of a ms */
+    float ls_gain, hs_gain, peak_q[3], peak_gain[3], drive, level, er_gain[4]; /* thousandths */
+    float comb_fb, comb_gain, rt60, size, fdn_gain, echo_fb, echo_gain, dry;
+};
 /* Derived place settings (computed by fart_place_set). */
 typedef struct {
-    float hp_a, ls_a, ls_gain, hs_a, hs_gain, level, drive;
+    struct place_recipe r;
+    float hp_a, ls_a, hs_a;
     fart_lp2_t lp;
-    float pk_gain, mode_gain[2];
-    fart_svf_t pk, mode[2];
-    unsigned er_delay[4], er_count, lp_on; float er_gain[4];
-    unsigned comb_delay; float comb_fb, comb_damp, comb_gain;
-    unsigned fdn_delay[4]; float fdn_fb[4], fdn_damp, fdn_gain;
-    unsigned echo_delay; float echo_fb, echo_gain;
-    float dry;
+    fart_svf_t peak[3];
+    unsigned er_delay[4], lp_on;
+    unsigned comb_delay; float comb_damp;
+    unsigned fdn_delay[4]; float fdn_fb[4], fdn_damp;
+    unsigned echo_delay;
 } fart_place_cfg_t;
 
 typedef struct fart {
+    uint32_t seed;
     /* parameters, 0..1 */
     float param[FART_PARAMS];
     unsigned place, dirty;
@@ -111,10 +116,8 @@ typedef struct fart {
     unsigned echo_v; /* ECHO (0..127) the place settings were computed for */
     float plop_rate, plop_size, splash_amt, water_gain; /* from page 5; rate 0 = no water */
 #endif
-    float ap[4][128];
     unsigned note_cycles;
     /* noise and filters */
-    uint32_t seed;
     fart_svf_t turb, body1, body2, burst;
     fart_lp2_t bright;
     float burst_env, burst_decay, dc_x, dc_y, out_level;
@@ -128,11 +131,12 @@ typedef struct fart {
     fart_svf_t bowl[FART_BOWL_FILTERS]; /* slot resonance, four cavity modes, the leak above them */
 #endif
     unsigned er_pos, comb_pos, fdn_pos, echo_pos, phase4, phase8;
+    float ap[4][128];
     int16_t er[FART_ER_LEN], comb[FART_COMB_LEN];
     int16_t fdn[4][FART_FDN_LEN], echo[FART_ECHO_LEN];
 } fart_t;
 
-void fart_init(fart_t *f, uint32_t seed);
+void fart_init(fart_t *f, uint32_t seed); /* then all the parameters, before a note */
 /* value 0..1; takes effect at the next render. */
 void fart_set(fart_t *f, unsigned param, float value);
 void fart_place_set(fart_t *f, unsigned place);

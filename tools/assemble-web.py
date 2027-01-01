@@ -33,6 +33,33 @@ def cap(text, old, new, name):
     return text.replace(old, new)
 sim_js = cap(sim_js, 'message.data.length>446464', 'message.data.length>442368', 'Simulator.js')
 sim_js = cap(sim_js, 'flash.fill(255,0,446464)', 'flash.fill(255,0,442368)', 'Simulator.js')
+# Touch: a browser lets audio start when the finger lifts, not when it lands,
+# which is when the page asks. Upstream gives up after 2.5 s and throws the
+# context away, so the first taps were silent. Ask again on the gestures that
+# count, and wait for one; the key pressed meanwhile then sounds.
+# audioSession: iPhones otherwise mute the page with the ring switch.
+sim_js = cap(sim_js, "await deadline(context.resume(),2500,'浏览器未允许播放声音，面板仍可编辑。');",
+             "await deadline(unlock(context),20000,'浏览器未允许播放声音，面板仍可编辑。');", 'Simulator.js')
+sim_js = cap(sim_js, "await deadline(context.resume(),2500,'浏览器未开启声音，编辑仍可使用。');",
+             "await deadline(unlock(context),20000,'浏览器未开启声音，编辑仍可使用。');", 'Simulator.js')
+sim_js = cap(sim_js, "  async function startAudio(requested) {", """  function unlock(audio) {
+    try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch{}
+    if(audio.state==='running')return Promise.resolve();
+    return new Promise(resolve=>{
+      const gestures=['pointerup','touchend','click','keydown'];
+      const ask=()=>{audio.resume().catch(()=>{});};
+      const check=()=>{
+        if(audio.state!=='running'&&audio.state!=='closed')return;
+        audio.removeEventListener('statechange',check);
+        for(const type of gestures)window.removeEventListener(type,ask,true);
+        resolve();
+      };
+      audio.addEventListener('statechange',check);
+      for(const type of gestures)window.addEventListener(type,ask,true);
+      ask();check();
+    });
+  }
+  async function startAudio(requested) {""", 'Simulator.js')
 samples_js = cap(rd('sdk/Samples.js'), 'CAPACITY=446464', 'CAPACITY=442368', 'Samples.js')
 update_js = cap(rd('sdk/WebUpdate.js'), 'this.sampleCapacity=446464', 'this.sampleCapacity=442368', 'WebUpdate.js')
 sha = lambda b: hashlib.sha256(b).hexdigest()

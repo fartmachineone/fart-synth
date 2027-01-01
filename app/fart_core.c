@@ -7,6 +7,7 @@
 #pragma const_seg(".volatile_ram.fm1")
 #endif
 #include "fart_core.h"
+#include <stddef.h>
 #include <string.h>
 
 #define PI_F 3.14159265358979f
@@ -86,9 +87,13 @@ static inline float noise(uint32_t *s)
     return (float)(int32_t)n * (1.0f / 2147483648.0f);
 }
 static inline float rand01(uint32_t *s) { return 0.5f + 0.5f * noise(s); }
+/* 0 Hz: coefficient 0 (off). */
+/* Per-sample decay of a tail with this time constant. */
+static float decay_of(float seconds) { return expf_(-1.0f / (seconds * FART_RATE)); }
 static float onepole(float hz, float rate) { return 1.0f - expf_(-2.0f * PI_F * hz / rate); }
 
-/* Trapezoidal state-variable filter; returns unity-peak band-pass. */
+/* Trapezoidal state-variable filter; returns unity-peak band-pass,
+ * leaves the low-pass in low. */
 static void svf_set(fart_svf_t *s, float hz, float q, float rate)
 {
     s->g = tan_pi_f(hz, rate); s->r = 1.0f / (q < 0.1f ? 0.1f : q);
@@ -98,7 +103,7 @@ static inline float svf_bp(fart_svf_t *s, float x)
 {
     float hp = (x - (s->r + s->g) * s->bp - s->lp) * s->h;
     float v1 = s->g * hp, bp = s->bp + v1; s->bp = bp + v1;
-    float v2 = s->g * bp, lp = s->lp + v2; s->lp = lp + v2;
+    float v2 = s->g * bp, lp = s->lp + v2; s->low = lp; s->lp = lp + v2;
     return bp * s->r;
 }
 static void lp2_set(fart_lp2_t *s, float hz, float q)
@@ -150,76 +155,74 @@ const char *fart_param_name(unsigned p) { return p < FART_PARAMS ? param_names[p
  * rt60 values sit about 1.3x over the targets (bathroom 0.7, stairwell 4,
  * church 5.5, stadium 2.5 s): the in-loop damping shortens the broadband
  * decay the harness measures. */
-struct place_recipe {
-    float hp_hz, ls_hz, ls_gain, lp_hz, hs_hz, hs_gain, pk_hz, pk_q, pk_gain;
-    float mode_hz[2], mode_q[2], mode_gain[2], drive, level;
-    float er_ms[4], er_gain[4];
-    float comb_ms, comb_fb, comb_lp_hz, comb_gain;
-    float rt60, size, fdn_damp_hz, fdn_gain;
-    float echo_ms, echo_fb, echo_gain, dry;
-};
-/* Stored as int16 to save flash: H fields in Hz, M in tenths of a ms, G in
- * thousandths. (float)n / 10 or / 1000 rounds to the same float as the
+/* Stored as int16 to save flash, in the units above. (float)n / 10 or / 1000 rounds to the same float as the
  * decimal literal written here (each has at most 1 or 3 decimals), so the
  * decoded recipe is bit-identical to a float table. */
 enum { RECIPE_FIELDS = sizeof(struct place_recipe) / sizeof(float) };
-static const char recipe_kind[RECIPE_FIELDS + 1] = "HHGHHGHGGHHGGGGGGMMMMGGGGMGHGGGHGMGGG";
-_Static_assert(sizeof recipe_kind == RECIPE_FIELDS + 1 && RECIPE_FIELDS == 37, "one kind per field");
-#define H_(x) (int16_t)(x)
-#define M_(x) (int16_t)((x) * 10.0f + 0.5f)
-#define G_(x) (int16_t)((x) * 1000.0f + 0.5f)
-#define RECIPE(hp, ls, lsg, lp, hs, hsg, pk, pkq, pkg, m0, m1, q0, q1, g0, g1, drive, level, \
-               e0, e1, e2, e3, eg0, eg1, eg2, eg3, cms, cfb, clp, cg, rt60, size, fdamp, fg, ems, efb, eg, dry) \
-    {H_(hp), H_(ls), G_(lsg), H_(lp), H_(hs), G_(hsg), H_(pk), G_(pkq), G_(pkg), H_(m0), H_(m1), \
-     G_(q0), G_(q1), G_(g0), G_(g1), G_(drive), G_(level), M_(e0), M_(e1), M_(e2), M_(e3), \
-     G_(eg0), G_(eg1), G_(eg2), G_(eg3), M_(cms), G_(cfb), H_(clp), G_(cg), G_(rt60), G_(size), \
-     H_(fdamp), G_(fg), M_(ems), G_(efb), G_(eg), G_(dry)}
-static const int16_t recipes[FART_PLACES][RECIPE_FIELDS] = {
+_Static_assert(RECIPE_FIELDS == 37, "fields");
+/* Only what differs from a plain dry place is stored, three bytes a field:
+ * index, then the int16 low byte first. */
+#define F_(field) (uint8_t)(offsetof(struct place_recipe, field) / sizeof(float))
+#define V_(v) (uint8_t)((v) & 255), (uint8_t)((uint16_t)(v) >> 8)
+#define H(field, x) F_(field), V_((int)(x))
+#define M(field, x) F_(field), V_((int)((x) * 10.0f + 0.5f))
+#define G(field, x) F_(field), V_((int)((x) * 1000.0f + 0.5f))
+#define END 255
+static const uint8_t recipes[] = {
     /* Open air: dry, one ground reflection at 2.5 ms, -5 dB. */
-    RECIPE(0, 0, 1, 16000, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1,
-     2.5f, 0, 0, 0, 0.56f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+    H(lp_hz, 16000), M(er_ms[0], 2.5f), G(er_gain[0], 0.56f), END,
     /* Jeans: -10 dB above 1.5 kHz, LP 4 kHz, fabric flap around 500 Hz. */
-    RECIPE(0, 0, 1, 4000, 1500, 0.316f, 500, 2, 0.18f, 0, 0, 1, 1, 0, 0, 0, 1,
-     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+    H(lp_hz, 4000), H(hs_hz, 1500), G(hs_gain, 0.316f), H(peak_hz[0], 500), G(peak_q[0], 2), G(peak_gain[0], 0.18f),
+    END,
     /* Under covers: LP ~1 kHz with a steep shelf, -6 dB, cavity 200 Hz Q 3. */
-    RECIPE(0, 0, 1, 1000, 700, 0.25f, 200, 3, 0.9f, 0, 0, 1, 1, 0, 0, 0, 0.5f,
-     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+    H(lp_hz, 1000), H(hs_hz, 700), G(hs_gain, 0.25f), H(peak_hz[0], 200), G(peak_q[0], 3), G(peak_gain[0], 0.9f),
+    G(level, 0.5f), END,
     /* Hard chair: baffle +4 dB < 300 Hz, contact buzz (drive), two seat
      * modes, 1 ms reflection, a small room behind. */
-    RECIPE(0, 300, 1.58f, 12000, 0, 1, 0, 1, 0, 160, 285, 12, 10, 0.55f, 0.35f, 2.2f, 0.8f,
-     1.0f, 4.0f, 7.0f, 11.0f, 0.6f, 0.25f, 0.18f, 0.12f, 0, 0, 0, 0,
-     0.4f, 0.3f, 6000, 0.12f, 0, 0, 0, 1),
+    H(ls_hz, 300), G(ls_gain, 1.58f), H(lp_hz, 12000), H(peak_hz[1], 160), H(peak_hz[2], 285),
+    G(peak_q[1], 12), G(peak_q[2], 10), G(peak_gain[1], 0.55f), G(peak_gain[2], 0.35f), G(drive, 2.2f),
+    G(level, 0.8f), M(er_ms[0], 1.0f), M(er_ms[1], 4.0f), M(er_ms[2], 7.0f), M(er_ms[3], 11.0f),
+    G(er_gain[0], 0.6f), G(er_gain[1], 0.25f), G(er_gain[2], 0.18f), G(er_gain[3], 0.12f), G(rt60,
+    0.4f), G(size, 0.3f), H(fdn_damp_hz, 6000), G(fdn_gain, 0.12f), END,
     /* Bathroom: tile, early taps 3/5/7/11 ms, mode at 115 Hz, RT 0.7 s, bright. */
-    RECIPE(0, 0, 1, 14000, 0, 1, 115, 6, 0.4f, 0, 0, 1, 1, 0, 0, 0, 0.9f,
-     3.0f, 5.0f, 7.0f, 11.0f, 0.5f, 0.42f, 0.36f, 0.3f, 0, 0, 0, 0,
-     0.9f, 0.33f, 9000, 0.7f, 0, 0, 0, 1),
+    H(lp_hz, 14000), H(peak_hz[0], 115), G(peak_q[0], 6), G(peak_gain[0], 0.4f), G(level, 0.9f), M(er_ms[0], 3.0f),
+    M(er_ms[1], 5.0f), M(er_ms[2], 7.0f), M(er_ms[3], 11.0f), G(er_gain[0], 0.5f), G(er_gain[1], 0.42f),
+    G(er_gain[2], 0.36f), G(er_gain[3], 0.3f), G(rt60, 0.9f), G(size, 0.33f), H(fdn_damp_hz, 9000),
+    G(fdn_gain, 0.7f), END,
     /* Stairwell: light flutter comb 11 ms fb 0.3 LP 5 kHz, RT 4 s. */
-    RECIPE(0, 0, 1, 12000, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0.8f,
-     12.0f, 20.0f, 0, 0, 0.4f, 0.3f, 0, 0, 11.0f, 0.3f, 5000, 0.25f,
-     5.0f, 0.85f, 6500, 0.6f, 0, 0, 0, 0.9f),
+    H(lp_hz, 12000), G(level, 0.8f), M(er_ms[0], 12.0f), M(er_ms[1], 20.0f), G(er_gain[0], 0.4f),
+    G(er_gain[1], 0.3f), M(comb_ms, 11.0f), G(comb_fb, 0.3f), H(comb_lp_hz, 5000), G(comb_gain, 0.25f),
+    G(rt60, 5.0f), G(size, 0.85f), H(fdn_damp_hz, 6500), G(fdn_gain, 0.6f), G(dry, 0.9f), END,
     /* Church pew: wooden bench modes, RT 5.5 s, moderate damping. */
-    RECIPE(0, 0, 1, 10000, 0, 1, 0, 1, 0, 140, 240, 10, 8, 0.45f, 0.3f, 0, 0.8f,
-     18.0f, 0, 0, 0, 0.25f, 0, 0, 0, 0, 0, 0, 0,
-     7.5f, 1.0f, 2200, 0.8f, 0, 0, 0, 0.85f),
+    H(lp_hz, 10000), H(peak_hz[1], 140), H(peak_hz[2], 240), G(peak_q[1], 10), G(peak_q[2], 8),
+    G(peak_gain[1], 0.45f), G(peak_gain[2], 0.3f), G(level, 0.8f), M(er_ms[0], 18.0f), G(er_gain[0],
+    0.25f), G(rt60, 7.5f), G(size, 1.0f), H(fdn_damp_hz, 2200), G(fdn_gain, 0.8f), G(dry, 0.85f), END,
     /* Stadium PA: proximity +6 dB @150, HP 60, LP 8 kHz, drive, RT 2.5 s,
      * a 450 ms slapback from the far stands. */
-    RECIPE(60, 150, 2.0f, 8000, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 2.5f, 0.7f,
-     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-     2.8f, 0.95f, 5000, 0.45f, 450.0f, 0.3f, 0.32f, 1),
-#ifdef FART_TRAIL
+    H(hp_hz, 60), H(ls_hz, 150), G(ls_gain, 2.0f), H(lp_hz, 8000), G(drive, 2.5f), G(level, 0.7f),
+    G(rt60, 2.8f), G(size, 0.95f), H(fdn_damp_hz, 5000), G(fdn_gain, 0.45f), M(echo_ms, 450.0f),
+    G(echo_fb, 0.3f), G(echo_gain, 0.32f), END,
     /* Toilet bowl: the cavity itself is bowl_sample() below; this is what is
      * left around it. LP 3.5 kHz for the body and clothes in the way, the
      * floor and the wall behind in the first 10 ms, a small tiled room. */
-    RECIPE(0, 0, 1, 3500, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0.7f,
-     2.3f, 4.1f, 6.7f, 10.3f, 0.3f, 0.24f, 0.18f, 0.14f, 0, 0, 0, 0,
-     0.6f, 0.25f, 5000, 0.4f, 0, 0, 0, 1),
-#endif
+    H(lp_hz, 3500), G(level, 0.7f), M(er_ms[0], 2.3f), M(er_ms[1], 4.1f), M(er_ms[2], 6.7f), M(er_ms[3],
+    10.3f), G(er_gain[0], 0.3f), G(er_gain[1], 0.24f), G(er_gain[2], 0.18f), G(er_gain[3], 0.14f),
+    G(rt60, 0.6f), G(size, 0.25f), H(fdn_damp_hz, 5000), G(fdn_gain, 0.4f), END,
 };
+#undef H
+#undef M
+#undef G
+#undef END
 static void recipe_get(struct place_recipe *r, unsigned place)
 {
     float *v = (float *)r;
-    for (unsigned i = 0; i < RECIPE_FIELDS; ++i)
-        v[i] = (float)recipes[place][i] / (recipe_kind[i] == 'H' ? 1.0f : recipe_kind[i] == 'M' ? 10.0f : 1000.0f);
+    const uint8_t *p = recipes;
+    memset(r, 0, sizeof *r);
+    r->ls_gain = r->hs_gain = r->peak_q[0] = r->peak_q[1] = r->peak_q[2] = r->level = r->dry = 1.0f;
+    for (; place; ++p) if (*p == 255U) --place; else p += 2;
+    for (; *p != 255U; p += 3) {
+        v[*p] = (float)(p[1] | p[2] << 8) / (*p < F_(er_ms) ? 1.0f : *p < F_(ls_gain) ? 10.0f : 1000.0f);
+    }
 }
 
 #ifdef FART_TRAIL
@@ -250,26 +253,25 @@ static const float bowl_gain[FART_BOWL_FILTERS] = {1.0f, 1.2f, 0.9f, 0.6f, 0.45f
  * less than the modes. */
 #define BOWL_WATER_PORT 0.4f
 #define BOWL_WATER 1.75f
-static inline float svf_lp(fart_svf_t *s, float x)
-{
-    float hp = (x - (s->r + s->g) * s->bp - s->lp) * s->h;
-    float v1 = s->g * hp, bp = s->bp + v1; s->bp = bp + v1;
-    float v2 = s->g * bp, lp = s->lp + v2; s->lp = lp + v2;
-    return lp;
-}
 static inline float bowl_sample(fart_t *f, float v, float water)
 {
     fart_svf_t *s = f->bowl;
     float in = v + BOWL_WATER * water;
-    float y = svf_lp(&s[BOWL_PORT], v + BOWL_WATER_PORT * water);
+    svf_bp(&s[BOWL_PORT], v + BOWL_WATER_PORT * water);
+    float y = s[BOWL_PORT].low;
     for (unsigned k = BOWL_MODE; k < BOWL_HISS; ++k) y -= bowl_gain[k] * svf_bp(&s[k], in);
     return y + bowl_gain[BOWL_HISS] * svf_bp(&s[BOWL_HISS], in);
 }
 #endif
+/* The recipes keep every delay inside its line: 23 ms for the reflections and
+ * the comb, 740 ms for the echo. */
+_Static_assert(FART_ER_LEN == 1024 && FART_COMB_LEN == 1024 && FART_FDN_LEN == 1024 && FART_ECHO_LEN == 4096, "line lengths");
+static unsigned delay_of(float ms, float rate) { return (unsigned)(ms * rate / 1000.0f); }
 void fart_place_set(fart_t *f, unsigned place)
 {
     if (place >= FART_PLACES) place = 0;
-    struct place_recipe recipe, *r = &recipe;
+    fart_place_cfg_t *c = &f->pc;
+    struct place_recipe *r = &c->r;
     recipe_get(r, place);
 #ifdef FART_TRAIL
     /* ECHO: x1/4..x4 on the reverb time and the slapback's repeats; 64 leaves
@@ -285,7 +287,6 @@ void fart_place_set(fart_t *f, unsigned place)
         if (r->echo_fb > 0) r->echo_fb = exp2f_(-1.7369656f / scale); /* log2(0.3), the one recipe with an echo */
     }
 #endif
-    fart_place_cfg_t *c = &f->pc;
 #ifdef FART_TRAIL
     if (place != FART_TOILET_BOWL) water_clear(&f->water);
     else if (f->place != place) {
@@ -295,54 +296,43 @@ void fart_place_set(fart_t *f, unsigned place)
     }
 #endif
     f->place = place;
-    c->er_count = 0;
     c->hp_a = r->hp_hz > 0 ? expf_(-2.0f * PI_F * r->hp_hz / FART_RATE) : 0;
-    c->ls_a = r->ls_hz > 0 ? onepole(r->ls_hz, FART_RATE) : 0;
-    c->ls_gain = r->ls_gain;
+    c->ls_a = onepole(r->ls_hz, FART_RATE);
     lp2_set(&c->lp, r->lp_hz, 0.707f);
     c->lp_on = r->lp_hz < 15000.0f;
-    c->hs_a = r->hs_hz > 0 ? onepole(r->hs_hz, FART_RATE) : 0;
-    c->hs_gain = r->hs_gain;
-    c->pk_gain = r->pk_hz > 0 ? r->pk_gain : 0;
-    if (r->pk_hz > 0) svf_set(&c->pk, r->pk_hz, r->pk_q, FART_RATE);
-    for (unsigned i = 0; i < 2; ++i) {
-        c->mode_gain[i] = r->mode_hz[i] > 0 ? r->mode_gain[i] : 0;
-        if (r->mode_hz[i] > 0) svf_set(&c->mode[i], r->mode_hz[i], r->mode_q[i], FART_RATE);
+    c->hs_a = onepole(r->hs_hz, FART_RATE);
+    for (unsigned i = 0; i < 3; ++i) { /* a gain of 0 is off, whatever the filter */
+        if (r->peak_gain[i] > 0) svf_set(&c->peak[i], r->peak_hz[i], r->peak_q[i], FART_RATE);
     }
-    c->drive = r->drive; c->level = r->level; c->dry = r->dry;
     for (unsigned i = 0; i < 4; ++i) {
-        unsigned d = (unsigned)(r->er_ms[i] * FART_RATE / 1000.0f);
-        c->er_delay[i] = d < 1 ? 1 : d > FART_ER_LEN - 1 ? FART_ER_LEN - 1 : d;
-        c->er_gain[i] = r->er_ms[i] > 0 ? r->er_gain[i] : 0;
-        if (c->er_gain[i] > 0) c->er_count = i + 1;
+        c->er_delay[i] = delay_of(r->er_ms[i], FART_RATE);
     }
-    unsigned cd = (unsigned)(r->comb_ms * FART_RATE / 1000.0f);
-    c->comb_delay = cd < 1 ? 1 : cd > FART_COMB_LEN - 1 ? FART_COMB_LEN - 1 : cd;
-    c->comb_fb = r->comb_fb; c->comb_gain = r->comb_ms > 0 ? r->comb_gain : 0;
-    c->comb_damp = r->comb_lp_hz > 0 ? onepole(r->comb_lp_hz, FART_RATE) : 1;
+    c->comb_delay = delay_of(r->comb_ms, FART_RATE);
+    c->comb_damp = onepole(r->comb_lp_hz, FART_RATE);
     static const unsigned base[4] = {1009, 919, 823, 719};
-    c->fdn_gain = r->rt60 > 0 ? r->fdn_gain : 0;
     for (unsigned i = 0; i < 4; ++i) {
-        unsigned d = (unsigned)((float)base[i] * clampf(r->size, 0.05f, 1.0f));
-        c->fdn_delay[i] = d < 23 ? 23 : d > FART_FDN_LEN - 1 ? FART_FDN_LEN - 1 : d;
+        c->fdn_delay[i] = (unsigned)((float)base[i] * r->size);
         /* RT60: -60 dB after rt60 seconds -> gain per pass. */
-        c->fdn_fb[i] = r->rt60 > 0 ? exp2f_(-3.0f * 3.32192809f * (float)c->fdn_delay[i] / (FDN_RATE * r->rt60)) : 0;
+        if (r->rt60 > 0) c->fdn_fb[i] = exp2f_(-3.0f * 3.32192809f * (float)c->fdn_delay[i] / (FDN_RATE * r->rt60));
     }
-    c->fdn_damp = r->fdn_damp_hz > 0 ? onepole(r->fdn_damp_hz, FDN_RATE) : 1;
-    unsigned ed = (unsigned)(r->echo_ms * ECHO_RATE / 1000.0f);
-    c->echo_delay = ed < 1 ? 1 : ed > FART_ECHO_LEN - 1 ? FART_ECHO_LEN - 1 : ed;
-    c->echo_fb = r->echo_fb; c->echo_gain = r->echo_ms > 0 ? r->echo_gain : 0;
+    c->fdn_damp = onepole(r->fdn_damp_hz, FDN_RATE);
+    c->echo_delay = delay_of(r->echo_ms, ECHO_RATE);
     f->idle_blocks = 0;
 }
 
 #ifdef FART_TRAIL
 /* ---- water ---- */
+#ifdef FM1_HOST_TEST
+#define WATER_COUNT(n) (++(n)) /* for the harness */
+#else
+#define WATER_COUNT(n) ((void)0)
+#endif
 static void bubble_start(fart_water_t *w, float hz, float seconds, float amp, float wait)
 {
     fart_bubble_t *b = &w->bubble[w->slot++ % FART_BUBBLES];
     b->phase = 0; b->inc = hz / FART_RATE; b->env = 1.0f; b->attack = 0; b->amp = amp;
     b->wait = (unsigned)(wait * FART_RATE);
-    b->decay = expf_(-1.0f / (seconds * FART_RATE));
+    b->decay = decay_of(seconds);
     b->grow = 0.16f * b->inc / (seconds * FART_RATE); /* climbs about 16% in all */
 }
 /* One thing hits the water: always a plop, bigger ones more often splash
@@ -359,17 +349,17 @@ static __attribute__((noinline)) void water_hit(fart_t *f)
         close += 0.018f + 0.06f * rand01(&w->seed); amp *= 0.25f + 0.35f * rand01(&w->seed);
         bubble_start(w, hz * (1.15f + 1.3f * rand01(&w->seed)), 0.01f + 0.012f * rand01(&w->seed), amp, close);
     }
-    ++w->plops;
+    WATER_COUNT(w->plops);
     unsigned splash = rand01(&w->seed) < f->splash_amt * (0.2f + 0.8f * size);
     svf_set(&w->tone, splash ? 1800.0f + 1200.0f * rand01(&w->seed) : 4500.0f, splash ? 0.6f : 0.5f, FART_RATE);
     w->splash = splash ? 0.16f + 0.2f * size : 0.12f + 0.06f * size;
     w->splash_env = 0;
-    w->splash_decay = expf_(-1.0f / (FART_RATE * (splash ? 0.035f + 0.045f * size : 0.0035f)));
+    w->splash_decay = decay_of(splash ? 0.035f + 0.045f * size : 0.0035f);
     w->spray = splash ? 0.09f : 0.035f + 0.03f * size;
     w->drops = 2U + (unsigned)(3.0f * rand01(&w->seed));
     w->drop_wait = (unsigned)((0.04f + 0.05f * rand01(&w->seed)) * FART_RATE);
     if (splash) {
-        ++w->splashes;
+        WATER_COUNT(w->splashes);
         w->drops = 5U + (unsigned)(10.0f * size * rand01(&w->seed));
     }
 }
@@ -481,18 +471,16 @@ void fart_set(fart_t *f, unsigned param, float value)
 void fart_init(fart_t *f, uint32_t seed)
 {
     memset(f, 0, sizeof *f);
-    f->seed = seed ? seed : 0x2545f491u;
+    f->seed = seed; /* not 0 */
 #ifdef FART_TRAIL
-    f->water.seed = f->seed ^ 0x5bd1e995u; if (!f->water.seed) f->water.seed = 1;
+    f->water.seed = seed ^ 0x5bd1e995u; /* not 0 either */
 #endif
-    static const float def[FART_PARAMS] = {0.5f, 0.5f, 0.2f, 0.3f, 0.55f, 0.1f, 0.3f, 0.2f,
-                                           0.5f, 0.4f, 0.8f, 0.8f,
+    /* A note loads all the parameters first; these set the opening time the
+     * very first one starts from, and leave the place's echo alone. */
+    f->param[FART_TENSION] = 0.5f; f->param[FART_WET] = 0.2f;
 #ifdef FART_TRAIL
-                                           0, 0, 0, 64.0f / 127.0f,
-                                           0, 64.0f / 127.0f, 64.0f / 127.0f, 64.0f / 127.0f,
+    f->param[FART_ECHO] = 64.0f / 127.0f;
 #endif
-    };
-    memcpy(f->param, def, sizeof def);
     f->th_open = 0.37f; f->th_close = 0.15f; f->amp = 1.0f; f->jitter = 1.0f;
     derive(f);
     f->open_len = 0.4f * FART_RATE / f->flap_hz;
@@ -501,9 +489,6 @@ void fart_init(fart_t *f, uint32_t seed)
 
 void fart_note(fart_t *f, unsigned note, unsigned velocity, unsigned oneshot)
 {
-    if (!velocity) { fart_release(f); return; }
-    if (note > 127) note = 127;
-    if (velocity > 127) velocity = 127;
     f->key_hz = 220.0f * exp2f_(((float)note - 69.0f) / 12.0f); /* one octave under concert */
     f->velocity = (float)velocity / 127.0f;
     f->gas = 1.0f; f->gate = 1; f->oneshot = oneshot; f->active = 1; f->idle_blocks = 0;
@@ -547,7 +532,7 @@ static void new_cycle_thresholds(fart_t *f)
 #ifdef FART_TRAIL
     /* Threshold follows the falling pressure: pulses shrink, and the charge
      * time no longer stretches, so the pitch is free to climb. */
-    if (f->trail > 0) th *= 1.0f - f->trail_follow * (0.7f - 0.7f * sqrtf_(f->gas > 0 ? f->gas : 0));
+    th *= 1.0f - f->trail_follow * (0.7f - 0.7f * sqrtf_(f->gas > 0 ? f->gas : 0));
 #endif
     f->th_open = th; f->th_close = th * 0.4f;
     f->jitter = 1.0f + f->rough_amt * noise(&f->seed);
@@ -556,10 +541,11 @@ static void new_cycle_thresholds(fart_t *f)
 
 /* A wet burst's resonator: shared by the opening and the film ticks
  * (code size only; the arithmetic is unchanged). */
-static __attribute__((noinline)) void burst_tune(fart_t *f, float hz)
+static __attribute__((noinline)) void burst_tune(fart_t *f)
 {
+    float hz = 600.0f * exp2f_(2.32f * rand01(&f->seed));
     svf_set(&f->burst, hz, 6.0f, FART_RATE);
-    f->burst_decay = expf_(-1.0f / (FART_RATE * (0.003f + 0.007f * 600.0f / hz)));
+    f->burst_decay = decay_of(0.003f + 0.007f * 600.0f / hz);
 }
 
 static inline float voice_sample(fart_t *f)
@@ -586,10 +572,7 @@ static inline float voice_sample(fart_t *f)
             } else {
                 f->open = 1; f->rolled = 0; ++f->cycles;
                 if (rand01(&f->seed) < f->wet_amt * 0.9f) f->burst_env = 0.5f + 0.5f * rand01(&f->seed);
-                if (f->burst_env > 0.4f) {
-                    float hz = 600.0f * exp2f_(2.32f * rand01(&f->seed));
-                    burst_tune(f, hz);
-                }
+                if (f->burst_env > 0.4f) burst_tune(f);
             }
         }
     } else if (f->cavity < f->th_close) {
@@ -623,8 +606,7 @@ static inline float voice_sample(fart_t *f)
     /* Wet film bursts: noise ticks through a randomly tuned resonator. */
     if ((f->tick & 15U) == 1U && f->flap > 0.05f && rand01(&f->seed) < 16.0f * f->burst_rate) {
         f->burst_env = 0.3f + 0.4f * rand01(&f->seed);
-        float hz = 600.0f * exp2f_(2.32f * rand01(&f->seed));
-        burst_tune(f, hz);
+        burst_tune(f);
     }
     float wet = 0;
     if (f->burst_env > 1e-4f) {
@@ -648,9 +630,7 @@ static void voice_block(fart_t *f)
     if (f->dirty) derive(f);
     float rate = f->key_hz * f->f_mult;
 #ifdef FART_TRAIL
-    f->trail_gain = 1.0f;
-    if (f->trail > 0 || f->trail_fade > 0) {
-        /* x runs 0..1 over the gas left after HOLD. */
+    {   /* x runs 0..1 over the gas left after HOLD. With CLIMB and FADE at 0 all of this is times 1. */
         float x = clampf((1.0f - f->gas - f->trail_hold) / (1.0f - f->trail_hold), 0.0f, 1.0f), bend = x * x;
         rate *= exp2f_(f->trail * bend); /* slow at first, steepest at the end */
         /* FADE: 0 none, half fades to nothing at the very end, full sooner. */
@@ -702,35 +682,34 @@ int fart_render(fart_t *f, float *out, unsigned frames)
         if (f->place == FART_TOILET_BOWL) x = bowl_sample(f, v, water_sample(f));
 #endif
         if (c->hp_a > 0) { float y = 0.5f * (1.0f + c->hp_a) * (x - f->hp_x) + c->hp_a * f->hp_y; f->hp_x = x; f->hp_y = y; x = y; }
-        if (c->ls_a > 0) { f->ls_z += c->ls_a * (x - f->ls_z); x += (c->ls_gain - 1.0f) * f->ls_z; }
+        if (c->ls_a > 0) { f->ls_z += c->ls_a * (x - f->ls_z); x += (c->r.ls_gain - 1.0f) * f->ls_z; }
         if (c->lp_on) x = lp2(&c->lp, x);
-        if (c->hs_a > 0) { f->hs_z += c->hs_a * (x - f->hs_z); x = f->hs_z + c->hs_gain * (x - f->hs_z); }
-        if (c->pk_gain > 0) x += c->pk_gain * svf_bp(&c->pk, x);
-        for (unsigned m = 0; m < 2; ++m)
-            if (c->mode_gain[m] > 0) x += c->mode_gain[m] * svf_bp(&c->mode[m], x);
-        if (c->drive > 0) x = softclip(x * (1.0f + c->drive)) * (1.0f / (1.0f + 0.5f * c->drive));
-        float d = x * c->level;
+        if (c->hs_a > 0) { f->hs_z += c->hs_a * (x - f->hs_z); x = f->hs_z + c->r.hs_gain * (x - f->hs_z); }
+        for (unsigned m = 0; m < 3; ++m)
+            if (c->r.peak_gain[m] > 0) x += c->r.peak_gain[m] * svf_bp(&c->peak[m], x);
+        if (c->r.drive > 0) x = softclip(x * (1.0f + c->r.drive)) * (1.0f / (1.0f + 0.5f * c->r.drive));
+        float d = x * c->r.level;
         /* Early reflections. */
         f->er[f->er_pos & (FART_ER_LEN - 1)] = to_line(d);
         float el = 0, er = 0;
-        for (unsigned k = 0; k < c->er_count; ++k) {
-            if (c->er_gain[k] <= 0) continue;
-            float t = rd(f->er, FART_ER_LEN - 1, f->er_pos, c->er_delay[k]) * c->er_gain[k];
+        for (unsigned k = 0; k < 4; ++k) {
+            if (c->r.er_gain[k] <= 0) continue;
+            float t = rd(f->er, FART_ER_LEN - 1, f->er_pos, c->er_delay[k]) * c->r.er_gain[k];
             if (k & 1U) { er += t; el += 0.4f * t; } else { el += t; er += 0.4f * t; }
         }
         ++f->er_pos;
         /* Flutter comb. */
         float comb = 0;
-        if (c->comb_gain > 0) {
+        if (c->r.comb_gain > 0) {
             float t = rd(f->comb, FART_COMB_LEN - 1, f->comb_pos, c->comb_delay);
             f->comb_z += c->comb_damp * (t - f->comb_z);
-            f->comb[f->comb_pos & (FART_COMB_LEN - 1)] = to_line(d + c->comb_fb * f->comb_z);
-            comb = t * c->comb_gain;
+            f->comb[f->comb_pos & (FART_COMB_LEN - 1)] = to_line(d + c->r.comb_fb * f->comb_z);
+            comb = t * c->r.comb_gain;
         }
         ++f->comb_pos;
         /* FDN at a quarter rate, linearly interpolated back up. */
         float rl = 0, rr = 0;
-        if (c->fdn_gain > 0) {
+        if (c->r.fdn_gain > 0) {
             f->fdn_acc += d + 0.5f * (el + er);
             if (++f->phase4 == 4) {
                 f->phase4 = 0;
@@ -758,7 +737,7 @@ int fart_render(fart_t *f, float *out, unsigned frames)
                     f->fdn[k][f->fdn_pos & (FART_FDN_LEN - 1)] = to_line(in + 0.5f * c->fdn_fb[k] * h[k]);
                 ++f->fdn_pos;
                 f->fdn_prev[0] = f->fdn_out[0]; f->fdn_prev[1] = f->fdn_out[1];
-                f->fdn_out[0] = (o[0] - o[3]) * c->fdn_gain; f->fdn_out[1] = (o[1] - o[2]) * c->fdn_gain;
+                f->fdn_out[0] = (o[0] - o[3]) * c->r.fdn_gain; f->fdn_out[1] = (o[1] - o[2]) * c->r.fdn_gain;
             }
             float a = (float)f->phase4 * 0.25f;
             rl = f->fdn_prev[0] + (f->fdn_out[0] - f->fdn_prev[0]) * a;
@@ -766,18 +745,18 @@ int fart_render(fart_t *f, float *out, unsigned frames)
         }
         /* Long echo at an eighth rate. */
         float echo = 0;
-        if (c->echo_gain > 0) {
+        if (c->r.echo_gain > 0) {
             f->echo_acc += d;
             if (++f->phase8 == 8) {
                 f->phase8 = 0;
                 float t = rd(f->echo, FART_ECHO_LEN - 1, f->echo_pos, c->echo_delay);
-                f->echo[f->echo_pos & (FART_ECHO_LEN - 1)] = to_line(f->echo_acc * 0.125f + c->echo_fb * t);
+                f->echo[f->echo_pos & (FART_ECHO_LEN - 1)] = to_line(f->echo_acc * 0.125f + c->r.echo_fb * t);
                 f->echo_acc = 0; ++f->echo_pos;
-                f->echo_prev = f->echo_out; f->echo_out = t * c->echo_gain;
+                f->echo_prev = f->echo_out; f->echo_out = t * c->r.echo_gain;
             }
             echo = f->echo_prev + (f->echo_out - f->echo_prev) * ((float)f->phase8 * 0.125f);
         }
-        float l = c->dry * d + el + comb + rl + echo, r = c->dry * d + er + comb + rr + echo;
+        float l = c->r.dry * d + el + comb + rl + echo, r = c->r.dry * d + er + comb + rr + echo;
         l = ((1.0f - mix) * v + mix * l) * gain;
         r = ((1.0f - mix) * v + mix * r) * gain;
         out[2 * i] = l; out[2 * i + 1] = r;
@@ -798,7 +777,7 @@ int fart_render(fart_t *f, float *out, unsigned frames)
 #endif
     if (!f->active) {
         /* Hold the place running through its longest delay before idling. */
-        unsigned hold = 8 + (c->echo_gain > 0 ? (unsigned)(c->echo_delay * 8U / frames) + 8 : 0);
+        unsigned hold = 8 + (c->r.echo_gain > 0 ? (unsigned)(c->echo_delay * 8U / frames) + 8 : 0);
         if (peak < 2e-5f) { if (f->idle_blocks < hold) ++f->idle_blocks; if (f->idle_blocks >= hold) f->idle_blocks = IDLE; }
         else f->idle_blocks = 0;
     }

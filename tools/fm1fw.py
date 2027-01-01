@@ -161,6 +161,13 @@ def check(root, build, nmfile, extra_sram=()):
                  'fm1_io_trs_midi_enabled','fm1_r_05431712fb7b','fm1_r_0aa010fe1de1','fm1_r_33d5e5b63b6b','fm1_app_sysex'):
         if name not in info or info[name]['kind'] not in 'TNtn' or not info[name]['size']:
             fail('Application callback was lost or replaced by a weak default: ' + name)
+    # The list above misses some (fm1_app_midi_received: MIDI in would be dead
+    # with no other sign). Any function app/ defines must be the one linked,
+    # unless app/ marks its own as weak.
+    app = '\n'.join(open(os.path.join(root, p), encoding='utf-8', errors='replace').read() for p in app_files(root) if p.endswith(('.c', '.inc')))
+    for name, entry in info.items():
+        if entry['kind'] in 'WwVv' and re.search(r'^(?!.*\b(?:extern|weak)\b)\w[\w \t*()"]*\b%s\s*\([^;{]*\)\s*\{' % re.escape(name), app, re.M):
+            fail('A function of app/ lost to a weak default: ' + name)
     if info['fm1_build_id']['size'] != 32: fail('Browser update build identity must be exactly 32 bytes.')
     if info.get('fm1_update_identity', {}).get('size') != 27: fail('FM1 update identity must be exactly 27 bytes.')
     if not usb_midi: fail('USB MIDI runtime is missing.')

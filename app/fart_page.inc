@@ -3,7 +3,7 @@
  * Fart page, included by screen.c so it shares the LCD helpers and cache.
  * EDIT on the fart track opens it. PRESETS picks the type (in kit mode, the
  * selected pad's type), ALGORITHM the type's place, SELECT the knob page
- * (1-3, the browser build 1-5), K1-K4 edit the type. Keys play; in kit mode a key also selects
+ * (1-5), K1-K4 edit the type. Keys play; in kit mode a key also selects
  * its pad for editing. SAVE here stores all the types and every project
  * slot's kit map in the fart flash sector (fart_save); the stock project
  * save is one page away. */

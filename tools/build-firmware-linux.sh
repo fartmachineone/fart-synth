@@ -18,7 +18,7 @@
 #   FM1_EXTRA_OPTS_FILES, FM1_EXTRA_OPTS
 #                       experiments only: extra clang options for the listed
 #                       sources. The default build uses Build.ps1's flags
-#                       plus -Oz on app/fart_core.c and app/fart.c.
+#                       plus the size changes in docs/DEVICE-BUILD.md.
 # Output: build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc (same name as Build.ps1), and
 # build/official-web/FM1-Fart-Workbench-local.html, a workbench page that
 # carries it (needs build/web/simulator.wasm from tools/build-web-linux.sh).
@@ -60,6 +60,10 @@ flags=(-target pi32v2 -integrated-as -mcpu=r3 -mfprev1 -Wuninitialized
   -cl-single-precision-constant -mllvm -pi32v2-large-program=true -D__GCC_PI32V2__ -O2)
 for d in "${include[@]}"; do flags+=("-I$(w "$root/$d")"); done
 
+# The size changes apply to this tree only: check-kit-faithful.sh builds
+# M-VAVE's own kit with this script and expects their bytes.
+fart=; merge=--plugin-opt=-global-merge-on-const
+[[ -f "$root/app/fart_core.c" ]] && { fart=1; merge=--plugin-opt=-tail-merge-size=1; }
 cd "$build"
 mapfile -t sources < <(py sources "$root")
 objects=()
@@ -68,16 +72,20 @@ for src in "${sources[@]}"; do
   out="obj/${i}_$(printf '%s' "$src" | sed 's/[^a-zA-Z0-9._-]/_/g').obj"; i=$((i+1))
   opts=("${flags[@]}")
   # Same per-file exceptions as Build.ps1 (LTO weak-default workaround, Oz for control code).
-  case "$src" in app/screen.c|app/transfer.c|app/midi_router.c) opts+=(-fno-lto);; esac
+  case "$src" in app/transfer.c|app/midi_router.c) opts+=(-fno-lto);; esac
+  [[ "$src" == app/screen.c && -z "$fart" ]] && opts+=(-fno-lto)
+  # In this tree app/screen.c goes through LTO as well: that is 860 bytes
+  # smaller, and fm1fw.py check fails the build if any of our functions
+  # loses to a weak default, which is what that exception guards against.
   [[ "$src" == app/board/panel.c ]] && opts+=(-fno-lto -fno-pic)
   opts+=(-fwrapv -fno-fast-math -ffp-contract=off)
   case "$src" in app/project.c|app/transfer.c|app/samples.c|app/screen.c|app/presets.c|app/midi_router.c|app/fm_factory.c|app/fm_library.c) opts+=(-Oz);; esac
   [[ "$src" == app/screen.c ]] && opts+=(-fno-inline-functions)
-  # Fart synth (the one deliberate difference from Build.ps1, which sdk/
-  # locks): size-optimise the fart voice and glue, or the image does not
-  # fit the fixed flash layout. A Windows Build.ps1 build of this tree is
+  # Fart synth (a deliberate difference from Build.ps1, which sdk/ locks):
+  # size-optimise the fart voice and glue and the panel set-up, or the image
+  # does not fit the fixed flash layout. A Windows Build.ps1 build of this tree is
   # therefore too big; use this script. See docs/DEVICE-BUILD.md.
-  case "$src" in app/fart_core.c|app/fart.c) opts+=(-Oz);; esac
+  case "$src" in app/fart_core.c|app/fart.c) opts+=(-Oz);; app/board/panel.c) [[ -z "$fart" ]] || opts+=(-Oz);; esac
   [[ " ${FM1_EXTRA_OPTS_FILES:-} " == *" $src "* ]] && opts+=(${FM1_EXTRA_OPTS:-})
   echo "Compile $src"
   run clang.exe "${opts[@]}" -MMD -MF "$out.d" -c "$(w "$root/$src")" -o "$out"
@@ -106,7 +114,7 @@ if [[ "$build" != "$root/build/dx7" ]]; then echo "build dir must be root/build/
 link=(--plugin "$(w "$bin/LLVMgold.dll")" -o sdk.elf "${objects[@]}"
   -flto --plugin-opt=-pi32v2-always-use-itblock=false --plugin-opt=-enable-ipra=true
   --plugin-opt=-pi32v2-merge-max-offset=4096 --plugin-opt=-pi32v2-enable-simd=true --plugin-opt=mcpu=r3
-  --plugin-opt=-global-merge-on-const --plugin-opt=-inline-threshold=5 --plugin-opt=-inline-max-allocated-size=32
+  "$merge" --plugin-opt=-inline-threshold=5 --plugin-opt=-inline-max-allocated-size=32
   --plugin-opt=-inline-normal-into-special-section=true --plugin-opt=-dont-used-symbol-list=malloc,free,sprintf,printf,puts,putchar
   --plugin-opt=-pi32v2-enable-rep-memop --plugin-opt=-emulated-tls --sort-common
   --plugin-opt=-pi32v2-large-program=true --plugin-opt=-pi32v2-csync-before-rti=true --start-group

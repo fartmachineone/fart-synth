@@ -22,7 +22,7 @@ embedded wasm, so open it from `file://` or over HTTPS (for example behind
 
 In the simulator: select a track, open ACTIONS (SEQ+EDIT), pick
 **FART TRACK ON / OFF**, press SAVE. EDIT on that track opens the fart page:
-PRESETS = type, ALGORITHM = place, SELECT = knob page 1-3 (1-5 in the browser), K1-K4 = the
+PRESETS = type, ALGORITHM = place, SELECT = knob page 1-5, K1-K4 = the
 parameters. On the 808 track the fart track runs in kit mode: each pad
 plays a type (pad n -> type n+1), and pressing a key on the fart page picks
 that pad so PRESETS sets its type. SAVE on the fart page stores the 16
@@ -38,19 +38,19 @@ All harness checks pass (`node tests/fart-harness.mjs`, 11 s). WAVs and
   only, centroid 1.95 kHz), sound length 0.24 s (QUICKIE) to 3.98 s
   (CHURCH PEW), centroids 270-1037 Hz, dominant octave band 250 Hz for 12
   of 16.
-- **Type 17, TRAIL OFF (browser build only)**: a long note that climbs in
+- **Type 17, TRAIL OFF**: a long note that climbs in
   pitch and fades as the gas runs out. Held at C4 it lasts about 5.5 s, rises
   about 10 semitones and drops about 20 dB; higher keys are shorter. Guarded by
   `FART_TRAIL` (set from `FM1_OPEN_WEB`), because the device image has no
   flash to spare; the device build keeps 16 types.
-- **Knob page 4 (browser build only), every type**: HOLD (share of the gas
+- **Knob page 4, every type**: HOLD (share of the gas
   before the tail starts, up to 90%), CLIMB (0 to 3 octaves up), FADE (0 none,
   64 fades to nothing at the end, 127 sooner), ECHO (x1/4 to x4 on the place's
   reverb time and the stadium's repeats, 64 = as designed; above 64 the places
   without a room gain one). HOLD does nothing without CLIMB or FADE. The first
   16 types default to 0, 0, 0, 64 and render byte-identical to before. Browser
   saves use 816-byte records; the three older layouts still load.
-- **TOILET BOWL place (browser build only)**: a bowl with someone sat on it,
+- **TOILET BOWL place**: a bowl with someone sat on it,
   heard from the room. Ninth place, after STADIUM PA. Modelled on the geometry
   (about 8 litres of air over the water, hard walls, a soft lid, a 10-15 mm
   slot under the seat as the only way out), not on recordings:
@@ -66,7 +66,7 @@ All harness checks pass (`node tests/fart-harness.mjs`, 11 s). WAVs and
   within 2 dB for most, the high and squeaky ones lose 3 to 7 dB. Before this the
   bowl was within 3 dB of open air in every octave. In the bowl the dry share
   of PLACE MIX is squared, so the default mix lets almost no open-air sound past.
-- **Knob page 5 (browser build only), the water in the bowl**: PLOPS (how
+- **Knob page 5, the water in the bowl**: PLOPS (how
   often things land while the note sounds, and once more just after; 0 = none,
   the default, so the bowl is dry until it is turned up), PLOP SIZE (small and
   high to big and low; 64 as before), SPLASH (how many plops splash; 0 = none),
