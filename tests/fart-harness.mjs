@@ -177,9 +177,10 @@ if (want('water')) {
   const bowl = PLACES.indexOf('TOILET BOWL'), rows = [];
   const run = (type, place, plops, takes, save, splash = null) => {
     const sim = fartSim(), t = TYPES.findIndex(v => v.name === type);
-    sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, place - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' ')));
+    sim.turn(ENC.PRESETS, t); sim.turn(ENC.ALGO, bowl - PLACES.indexOf(TYPES[t].place.slice(5).replace(/_/g, ' '))); // (page 5 is the bowl's)
     if (plops !== null) setParam(sim, 16, plops);
     if (splash !== null) setParam(sim, 18, splash);
+    sim.turn(ENC.ALGO, place - bowl);
     let n = 0, splashes = 0, after = 0, peak = -99, sec = 0, end = 0;
     for (let i = 0; i < takes; i++) {
       const w0 = sim.x.fart_test_water(); let c0 = sim.x.fart_test_cycles(), lastOpen = 0, atEnd = w0;

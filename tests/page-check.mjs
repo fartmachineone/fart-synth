@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { ROOT, Sim, BTN, PAGE } from './lib/sim.mjs';
+import { ROOT, Sim, BTN, PAGE, ENC } from './lib/sim.mjs';
 
 const file = process.argv[2] || path.join(ROOT, 'build/preview/index.html');
 const html = fs.readFileSync(file, 'utf8');
@@ -46,6 +46,13 @@ const s = new Sim(mod);
 s.selectTrack(1); s.toggleFartTrack(); s.openFartPage();
 const knobs = s.knobs().map(k => k.label).join(',');
 if (knobs !== 'PRESSURE,TENSION,WET,CHEEK') fail(`fart page knobs: ${knobs}`);
+// Knob page 5, the water, is there in the TOILET BOWL only (ALGORITHM one back from OPEN AIR; TRAIL OFF is in OPEN AIR).
+const first = () => s.knobs()[0].label, pages = [];
+s.turn(ENC.SELECT, 1); s.turn(ENC.SELECT, 1); s.turn(ENC.SELECT, 1); s.turn(ENC.SELECT, 1); s.idle(0.1); pages.push(first());
+s.turn(ENC.ALGO, -1); s.turn(ENC.SELECT, 1); s.idle(0.1); pages.push(first());
+s.turn(ENC.ALGO, 1); s.idle(0.1); pages.push(first());
+if (pages.join() !== 'HOLD,PLOPS,HOLD') fail(`last knob page in OPEN AIR, the bowl, and OPEN AIR again: ${pages}`);
+for (let i = 0; i < 4; i++) s.turn(ENC.SELECT, -1);
 s.key(7, 1); const r = s.render(0.5); s.key(7, 0);
 let peak = 0; for (const v of r.left) peak = Math.max(peak, Math.abs(v));
 if (!(peak > 0.01)) fail(`no audio from the fart track (peak ${peak})`);

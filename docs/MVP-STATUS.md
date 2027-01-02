@@ -22,7 +22,7 @@ embedded wasm, so open it from `file://` or over HTTPS (for example behind
 
 In the simulator: select a track, open ACTIONS (SEQ+EDIT), pick
 **FART TRACK ON / OFF**, press SAVE. EDIT on that track opens the fart page:
-PRESETS = type, ALGORITHM = place, SELECT = knob page 1-5, K1-K4 = the
+PRESETS = type, ALGORITHM = place, SELECT = knob page 1-4 (5, the water, in TOILET BOWL only), K1-K4 = the
 parameters. On the 808 track the fart track runs in kit mode: each pad
 plays a type (pad n -> type n+1), and pressing a key on the fart page picks
 that pad so PRESETS sets its type. SAVE on the fart page stores the 16

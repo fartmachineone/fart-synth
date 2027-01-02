@@ -2,7 +2,7 @@
 
 **Status (2026-12-31):** the device build has everything the browser has:
 TRAIL OFF, all five knob pages, nine places, the bowl's water. It fits
-M-VAVE's flash layout unchanged, with 13 bytes to spare; see
+M-VAVE's flash layout unchanged, with 45 bytes to spare (2027-01-01); see
 [Fitting the full set](#fitting-the-full-set-2026-12-31) for how. The table
 and the memory figures below it are the first package's (2026-12-30, 16
 types, 8 places, 3 pages). To make room, the device build leaves out the compiled-in V15
