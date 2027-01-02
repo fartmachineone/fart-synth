@@ -512,7 +512,7 @@ async function switchOn() {
     await ac.audioWorklet.addModule(url);
     au = new AudioWorkletNode(ac, "kreisel", { numberOfInputs: 0, outputChannelCount: [2] });
     await new Promise((res, rej) => {
-      au.port.onmessage = ({ data }) => { if (data.ready) res(); else if (data.error) rej(new Error(data.error)); else if ("step" in data && data.step >= 0) c("playhead", data.step); };
+      au.port.onmessage = ({ data }) => { if ("gas" in data) c("fart_gas", data.gas); else if (data.ready) res(); else if (data.error) rej(new Error(data.error)); else if ("step" in data && data.step >= 0) c("playhead", data.step); };
       const w = Uint8Array.from(atob(window.KREISEL_AUDIO_WASM), (x) => x.charCodeAt(0)).buffer; au.port.postMessage({ wasm: w }, [w]);
     });
     au.connect(ac.destination); await ac.resume();
