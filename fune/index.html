@@ -507,10 +507,7 @@ async function switchOn() {
     }
     M.kreiselStored = (k, i, bytes, latest) => { try { if (bytes) localStorage[`${PRE}slot.${k}.${i}`] = b64(bytes); else delete localStorage[`${PRE}slot.${k}.${i}`]; localStorage[PRE + "latest"] = latest; } catch { console.warn("not kept: this browser is full"); } };
     const fresh = c("store_start", Number(localStorage[PRE + "latest"] ?? -1)) !== 0;
-    if (fresh) {   // nothing saved: track 1 is FART
-      for (let e = 0; e < c("engine_count"); e++) if (str("engine_name", e) === "FART") c("set_track_engine", 0, e);
-    }
-    act(A.groupDown, G[B.EDIT]); act(A.groupUp, G[B.EDIT]);                     // open on the FART page
+    c("fart_start", fresh ? 1 : 0);   // the FART page, as the FM-1 starts
     const url = URL.createObjectURL(new Blob([window.KREISEL_WORKLET], { type: "text/javascript" }));
     await ac.audioWorklet.addModule(url);
     au = new AudioWorkletNode(ac, "kreisel", { numberOfInputs: 0, outputChannelCount: [2] });
@@ -519,8 +516,6 @@ async function switchOn() {
       const w = Uint8Array.from(atob(window.KREISEL_AUDIO_WASM), (x) => x.charCodeAt(0)).buffer; au.port.postMessage({ wasm: w }, [w]);
     });
     au.connect(ac.destination); await ac.resume();
-    // the opening sound: Trail Off, in its own place. PRESETS goes on from there
-    if (fresh) for (let i = 0; i < c("type_count", 0); i++) if (M.UTF8ToString(c("type_name", 0, i)) === "Trail Off") c("type_apply", 0, i);
     node = au; window.funeTest = { c, M };
     document.getElementById("start").hidden = true; frame();
   } catch (err) { node = null; go.disabled = false; go.textContent = "Switch on"; status.textContent = "Could not start: " + (err?.message || err); status.hidden = false; }
