@@ -159,7 +159,7 @@ int fart_track_set(unsigned track)
         /* Keep the stock source running silently: mute would also drop the
          * sequencer's note-ons before they reach groove_midi_note(). */
         groove_get_view(track, 0, &v);
-        saved_volume = v.volume;
+        saved_volume = v.volume ? v.volume : 100U; /* 0: saved while it was the fart voice */
         groove_control_edit(track, 0, -(int)v.volume, 0);
     }
     track_id = (uint8_t)track;

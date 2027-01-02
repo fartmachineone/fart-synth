@@ -117,6 +117,7 @@ void groove_sequence_edit(unsigned track, unsigned step, unsigned note, unsigned
  * Shortening keeps hidden cells. The getter returns the requested length.
  * Control callback only; a project stores the requested length. */
 unsigned groove_sequence_length(unsigned track);
+extern unsigned groove_restore_pending; /* the last project is not loaded yet */
 void groove_sequence_length_set(unsigned track, unsigned steps);
 void groove_tempo_edit(int delta);
 /* Control task only. Tap returns BPM, 0 while arming, or -1 for MIDI clock.

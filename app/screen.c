@@ -1301,7 +1301,7 @@ static __attribute__((noinline)) void edit_page_draw(unsigned visible)
             text(10, y + 5, actions[at], 1, at == action ? ACCENT : DIM, bg);
         }
         text(8, 213, notice ? notice : "SELECT ACTION  SAVE EXECUTE", 1, TEXT, BACK);
-        text(8, 231, action_confirm ? "SAVE CONFIRM   HOME CANCEL" : "PRESETS STEP  OCT PAGE  SAVE DO", 1, DIM, BACK);
+        text(8, 231, action_confirm ? "SAVE CONFIRM  HOME CANCEL" : "PRESETS STEP  OCT PAGE  SAVE DO", 1, DIM, BACK);
     } else if (visible == ARP_EDIT) {
         text(8, 40, "ARPEGGIATOR", 2, ACCENT, BACK);
         text(184, 40, "T", 2, colors[track], BACK);
@@ -2173,13 +2173,13 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                 if (!post(0xff, 0, 0, 1)) return 0;
                 memset(key_note, 0xff, sizeof key_note); project_keys = 0; writing = 0; page = OVERVIEW;
             }
-            notice = r == -3 ? "COPY MATCHING STEP / PAGE / TRACK FIRST"
+            notice = r == -3 ? "COPY A MATCHING ITEM FIRST"
                 : r == -2 ? "CHORD / LOCK TABLE FULL" : r ? "UNAVAILABLE / INCOMPATIBLE"
-                : operation == 2 ? "STEP COPIED - CHOOSE DESTINATION"
-                : operation == 3 ? "PAGE COPIED - CHOOSE DESTINATION"
-                : operation == 4 ? "TRACK COPIED - CHOOSE DESTINATION"
-                : operation == 5 ? "STEP PASTED - UNDO AVAILABLE"
-                : operation == 6 ? "PAGE PASTED - UNDO AVAILABLE" : "DONE";
+                : operation == 2 ? "STEP COPIED - PICK TARGET"
+                : operation == 3 ? "PAGE COPIED - PICK TARGET"
+                : operation == 4 ? "TRACK COPIED - PICK TARGET"
+                : operation == 5 ? "STEP PASTED"
+                : operation == 6 ? "PAGE PASTED" : "DONE";
             notice_until = now + 2000U;
             cache->middle_cache = ~0U;
         }
@@ -2316,20 +2316,20 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                         sequence_length_adjust(controls->encoders[4]);
                         groove_settings_midi(track,6,controls->encoders[5]);
                         if (controls->encoders[3] && groove_clock_mode()) {
-                            notice = "EXT CLOCK - CHANGE BPM AT SOURCE"; notice_until = now + 2000U;
+                            notice = "EXTERNAL CLOCK SETS BPM"; notice_until = now + 2000U;
                         }
                     } else if (seq_page == 7) {
                         if (controls->encoders[2] || controls->encoders[3]) { blocked_keys |= controls->keys; if (!release_keys()) return 0; }
                         for (unsigned i=0;i<2;++i) if (controls->encoders[2+i]) {
                             int r=groove_settings_track(track,i,controls->encoders[2+i]);
-                            notice=r ? "TRACK SETTING FAILED" : "TRACK SETTING - NOTES RELEASED";
+                            notice=r ? "TRACK SETTING FAILED" : "NOTES RELEASED";
                             notice_until=now+1500U;
                         }
                     } else if (seq_page >= 5) {
                         static const uint8_t parameters[2][4] = {{0,1,2,4},{3,5,7,8}};
                         for (unsigned i = 0; i < 4; ++i) if (controls->encoders[2+i]) {
                             groove_settings_midi(track,parameters[seq_page-5][i],controls->encoders[2+i]);
-                            notice = "MIDI SETTING - NOTES RELEASED"; notice_until = now + 1500U;
+                            notice = "NOTES RELEASED"; notice_until = now + 1500U;
                         }
                     }
                 }
@@ -2338,7 +2338,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                     for (unsigned i = 0; i < 4; ++i) if (controls->encoders[2 + i]) {
                         if (arp_page) { if (i < 2) groove_arp_edit(track, i + 4, controls->encoders[2 + i]); }
                         else if (groove_pad_count(track) && i >= 2) {
-                            notice = "RANGE / GATE FOR MELODIC TRACKS"; notice_until = now + 2000U;
+                            notice = "DRUMS: RANGE / GATE UNAVAILABLE"; notice_until = now + 2000U;
                         } else groove_arp_edit(track, i, controls->encoders[2 + i]);
                     }
                 } else if (page == NAME) {
@@ -2496,7 +2496,7 @@ static int apply_controls(const struct fm1_controls *controls, uint32_t now,
                     if (controls->encoders[5]) {
                         groove_tempo_edit(controls->encoders[5]);
                         if (groove_clock_mode() == GROOVE_CLOCK_MIDI) {
-                            notice = "EXTERNAL CLOCK - USE INT FOR BPM";
+                            notice = "EXTERNAL CLOCK SETS BPM";
                             notice_until = now + 2000U;
                         }
                     }
@@ -2639,21 +2639,25 @@ void groove_screen_control(void)
         boot_active = 0;
         input_changed = 1;
     }
-#if defined(FM1_OPEN_WEB) && !defined(FART_NO_WEB_AUTOSTART)
-    /* Browser page: come up with the fart voice on the first melodic
-     * track on TRAIL OFF (the last type), its page open, ready to play
-     * from the keys. Once only,
-     * after the logo, and only if nothing has claimed the fart voice yet. */
-    {
-        static unsigned web_fart_started;
-        if (!boot_active && !web_fart_started) {
-            web_fart_started = 1;
-            unsigned t = track;
-            if (groove_pad_count(t)) for (t = 0; t < GROOVE_TRACKS && groove_pad_count(t); ++t) {}
-            if (fart_track() == FART_NO_TRACK && t < GROOVE_TRACKS && !fart_track_set(t)) {
-                fart_select_type(0, -1); /* from CLASSIC back round to the last */
-                track = t; page = FART; cache->shown_page = ~0U; input_changed = 1;
-            }
+#ifndef FART_NO_AUTOSTART
+    /* Come up on the fart page, once, when the logo is gone and the last
+     * project is loaded: on the track that was the fart voice when it was
+     * saved (its stock level is 0), else on the first melodic track without
+     * notes, as TRAIL OFF. Every track in use: the overview, as stock. */
+    static unsigned fart_started;
+    if (!boot_active && !fart_started && !groove_restore_pending) {
+        fart_started = 1;
+        unsigned pick = FART_NO_TRACK;
+        for (unsigned t = GROOVE_TRACKS; t--;) {
+            struct groove_view v;
+            groove_get_view(t, 0, &v);
+            if (!v.volume) { pick = t; break; }
+            if (!v.active_steps && !groove_pad_count(t)) pick = t;
+        }
+        if (pick != FART_NO_TRACK && fart_track() == FART_NO_TRACK) {
+            fart_track_set(pick);
+            if (!fart_kit_mode()) fart_select_type(0, -1); /* from CLASSIC back round to the last */
+            track = pick; page = FART; input_changed = 1;
         }
     }
 #endif

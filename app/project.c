@@ -33,7 +33,8 @@ _Static_assert(sizeof record == 4096, "single-sector project record");
 _Static_assert(sizeof record <= FM1_FLASH_SECTOR_BYTES, "one record per sector");
 static struct settings settings;
 static char project_name[12] = {'U', 'N', 'T', 'I', 'T', 'L', 'E', 'D', ' ', ' ', ' ', ' '};
-static unsigned restore_pending, role_pending, settings_dirty;
+unsigned groove_restore_pending; /* screen.c waits for it */
+static unsigned role_pending, settings_dirty;
 static uint32_t settings_changed;
 static uint32_t project_revision;
 static int settings_result;
@@ -784,7 +785,7 @@ void groove_project_init(void)
     memset(&settings, 0, sizeof settings);
     groove_midi_defaults(&settings.midi);
     memcpy(project_name, "UNTITLED    ", 12);
-    restore_pending = 2;
+    groove_restore_pending = 2;
     session_pending = 2; session_dirty = 0;
     role_pending = 2;
     settings_dirty = 0;
@@ -792,7 +793,7 @@ void groove_project_init(void)
 }
 void groove_project_poll(void)
 {
-    if (restore_pending == 2) {
+    if (groove_restore_pending == 2) {
         unsigned sector = SETTINGS_SECTOR;
         uint32_t generation = 0;
         int r = latest(sector, &sector, &generation);
@@ -806,18 +807,18 @@ void groove_project_poll(void)
             groove_clock_set(settings.clock);
             role_pending = 2;
         }
-        restore_pending = 1;
+        groove_restore_pending = 1;
     }
     if (session_pending == 2) {
         int r = session_settings_load(1);
         if (r == FM1_FLASH_BUSY) return;
         session_pending = 1; if (r) settings_result = r;
     }
-    if (restore_pending && groove_project_load_slot(settings.slot) != FM1_FLASH_BUSY) {
-        restore_pending = 0;
+    if (groove_restore_pending && groove_project_load_slot(settings.slot) != FM1_FLASH_BUSY) {
+        groove_restore_pending = 0;
         groove_project_clean();
     }
-    if (!restore_pending && session_pending) {
+    if (!groove_restore_pending && session_pending) {
         int r = session_settings_load(0);
         if (r != FM1_FLASH_BUSY) { session_pending = 0; if (r) settings_result = r; }
     }
